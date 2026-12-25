@@ -1,0 +1,187 @@
+x64:
+  firstOrDefaultFilePatterns:
+    - '!**/node_modules/**'
+    - '!build{,/**/*}'
+    - '!dist-electron{,/**/*}'
+    - dist/**/*
+    - dist-server/**/*
+    - electron/**/*
+    - package.json
+    - '!**/*.{iml,hprof,orig,pyc,pyo,rbc,swp,csproj,sln,suo,xproj,cc,d.ts,mk,a,o,obj,forge-meta,pdb}'
+    - '!**/._*'
+    - '!**/electron-builder.{yaml,yml,json,json5,toml,ts}'
+    - '!**/{.git,.hg,.svn,CVS,RCS,SCCS,__pycache__,.DS_Store,thumbs.db,.gitignore,.gitkeep,.gitattributes,.npmignore,.idea,.vs,.flowconfig,.jshintrc,.eslintrc,.circleci,.yarn-integrity,.yarn-metadata.json,yarn-error.log,yarn.lock,package-lock.json,npm-debug.log,pnpm-lock.yaml,bun.lock,bun.lockb,appveyor.yml,.travis.yml,circle.yml,.nyc_output,.husky,.github,electron-builder.env}'
+    - '!.yarn{,/**/*}'
+    - '!.editorconfig'
+    - '!.yarnrc.yml'
+  nodeModuleFilePatterns:
+    - '**/*'
+    - dist/**/*
+    - dist-server/**/*
+    - electron/**/*
+nsis:
+  script: |
+    !include "/app/applet/node_modules/app-builder-lib/templates/nsis/include/StdUtils.nsh"
+    !addincludedir "/app/applet/node_modules/app-builder-lib/templates/nsis/include"
+    !macro _isUpdated _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "updated"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isUpdated `"" isUpdated ""`
+
+    !macro _isForceRun _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "force-run"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isForceRun `"" isForceRun ""`
+
+    !macro _isKeepShortcuts _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "keep-shortcuts"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isKeepShortcuts `"" isKeepShortcuts ""`
+
+    !macro _isNoDesktopShortcut _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "no-desktop-shortcut"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isNoDesktopShortcut `"" isNoDesktopShortcut ""`
+
+    !macro _isDeleteAppData _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "delete-app-data"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isDeleteAppData `"" isDeleteAppData ""`
+
+    !macro _isForAllUsers _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "allusers"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isForAllUsers `"" isForAllUsers ""`
+
+    !macro _isForCurrentUser _a _b _t _f
+      ${StdUtils.TestParameter} $R9 "currentuser"
+      StrCmp "$R9" "true" `${_t}` `${_f}`
+    !macroend
+    !define isForCurrentUser `"" isForCurrentUser ""`
+
+    !macro addLangs
+      !insertmacro MUI_LANGUAGE "English"
+      !insertmacro MUI_LANGUAGE "German"
+      !insertmacro MUI_LANGUAGE "French"
+      !insertmacro MUI_LANGUAGE "SpanishInternational"
+      !insertmacro MUI_LANGUAGE "SimpChinese"
+      !insertmacro MUI_LANGUAGE "TradChinese"
+      !insertmacro MUI_LANGUAGE "Japanese"
+      !insertmacro MUI_LANGUAGE "Korean"
+      !insertmacro MUI_LANGUAGE "Italian"
+      !insertmacro MUI_LANGUAGE "Dutch"
+      !insertmacro MUI_LANGUAGE "Danish"
+      !insertmacro MUI_LANGUAGE "Swedish"
+      !insertmacro MUI_LANGUAGE "Norwegian"
+      !insertmacro MUI_LANGUAGE "Finnish"
+      !insertmacro MUI_LANGUAGE "Russian"
+      !insertmacro MUI_LANGUAGE "Portuguese"
+      !insertmacro MUI_LANGUAGE "PortugueseBR"
+      !insertmacro MUI_LANGUAGE "Polish"
+      !insertmacro MUI_LANGUAGE "Ukrainian"
+      !insertmacro MUI_LANGUAGE "Czech"
+      !insertmacro MUI_LANGUAGE "Slovak"
+      !insertmacro MUI_LANGUAGE "Hungarian"
+      !insertmacro MUI_LANGUAGE "Arabic"
+      !insertmacro MUI_LANGUAGE "Turkish"
+      !insertmacro MUI_LANGUAGE "Thai"
+      !insertmacro MUI_LANGUAGE "Vietnamese"
+    !macroend
+
+    !include "/tmp/t-6L6p6d/2-messages.nsh"
+    !include "/tmp/t-6L6p6d/1-messages.nsh"
+    !addplugindir /x86-unicode "/root/.cache/electron-builder/nsis-resources-3.4.1/nsis-resources-3.4.1-2jx2y/plugins/x86-unicode"
+
+    !include "MUI2.nsh"
+    !include "x64.nsh"
+    !include "LogicLib.nsh"
+
+    !ifndef PRODUCT_NAME
+      !define PRODUCT_NAME "ServerForge Hub"
+    !endif
+    !ifndef VERSION
+      !define VERSION "1.1.2"
+    !endif
+    !ifndef APP_EXECUTABLE_FILENAME
+      !define APP_EXECUTABLE_FILENAME "ServerForge Hub.exe"
+    !endif
+    !ifndef SHORTCUT_NAME
+      !define SHORTCUT_NAME "ServerForge Hub"
+    !endif
+    !ifndef APP_ID
+      !define APP_ID "com.serverforge.hub"
+    !endif
+
+    Unicode true
+    Name "${PRODUCT_NAME} ${VERSION}"
+    RequestExecutionLevel user
+    SetCompressor /SOLID lzma
+    InstallDir "$LOCALAPPDATA\Programs\ServerForge Hub"
+    InstallDirRegKey HKCU "Software\${APP_ID}" "InstallLocation"
+
+    !define MUI_ABORTWARNING
+    !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    !define MUI_FINISHPAGE_RUN_TEXT "Запустить ${PRODUCT_NAME}"
+
+    !insertmacro MUI_PAGE_WELCOME
+    !insertmacro MUI_PAGE_DIRECTORY
+    !insertmacro MUI_PAGE_INSTFILES
+    !insertmacro MUI_PAGE_FINISH
+
+    !insertmacro MUI_UNPAGE_CONFIRM
+    !insertmacro MUI_UNPAGE_INSTFILES
+
+    !insertmacro MUI_LANGUAGE "Russian"
+    !insertmacro MUI_LANGUAGE "English"
+
+    Section "Установить ${PRODUCT_NAME}" SecMain
+      SectionIn RO
+      SetOutPath "$INSTDIR"
+
+      ; Terminate running instance gracefully if present
+      nsExec::Exec 'taskkill /IM "${APP_EXECUTABLE_FILENAME}" /F'
+
+      ; Extract bundled application archive (x64)
+      InitPluginsDir
+      File "/oname=$PLUGINSDIR\app-64.7z" "${APP_64}"
+      SetOutPath "$INSTDIR"
+      Nsis7z::ExtractWithDetails "$PLUGINSDIR\app-64.7z" "Установка файлов %s..."
+      Delete "$PLUGINSDIR\app-64.7z"
+
+      ; Save install directory and write native Windows uninstaller
+      WriteRegStr HKCU "Software\${APP_ID}" "InstallLocation" "$INSTDIR"
+      WriteUninstaller "$INSTDIR\Uninstall ${PRODUCT_NAME}.exe"
+
+      ; Register in Windows "Installed apps / Add or Remove Programs"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "DisplayName" "${PRODUCT_NAME}"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "DisplayVersion" "${VERSION}"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "DisplayIcon" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "InstallLocation" "$INSTDIR"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "UninstallString" '"$INSTDIR\Uninstall ${PRODUCT_NAME}.exe"'
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "Publisher" "${PRODUCT_NAME}"
+      WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "NoModify" 1
+      WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "NoRepair" 1
+
+      ; Shortcuts
+      CreateDirectory "$SMPROGRAMS\${SHORTCUT_NAME}"
+      CreateShortcut "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
+      CreateShortcut "$SMPROGRAMS\${SHORTCUT_NAME}\Удалить ${SHORTCUT_NAME}.lnk" "$INSTDIR\Uninstall ${PRODUCT_NAME}.exe"
+      CreateShortcut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
+    SectionEnd
+
+    Section "Uninstall"
+      nsExec::Exec 'taskkill /IM "${APP_EXECUTABLE_FILENAME}" /F'
+
+      Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+      RMDir /r "$SMPROGRAMS\${SHORTCUT_NAME}"
+      RMDir /r "$INSTDIR"
+
+      DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+      DeleteRegKey HKCU "Software\${APP_ID}"
+    SectionEnd

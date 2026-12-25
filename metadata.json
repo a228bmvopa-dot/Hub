@@ -1,0 +1,6 @@
+{
+  "name": "ServerForge Hub",
+  "description": "Локальный хаб для создания, запуска и мониторинга серверов Minecraft с графиками нагрузки и настраиваемым интерфейсом.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
