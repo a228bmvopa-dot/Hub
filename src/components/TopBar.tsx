@@ -6,9 +6,9 @@ import {
   ChevronUp,
   Compass,
   Download,
+  Home,
   MonitorDown,
   RotateCw,
-  Server,
   Smartphone,
   Square,
   Trash2,
@@ -16,6 +16,7 @@ import {
 import type { CatalogTab, DownloadTask, MainView, ServerInstance } from '../types/server';
 import { TAB_SEARCH_LABEL } from '../utils/catalogApi';
 import { formatActiveServerSummary, formatRelativeTime } from '../utils/serverLogic';
+import { SaturnLogo } from './SaturnLogo';
 import { ServerIcon } from './ServerIcon';
 
 interface TopBarProps {
@@ -110,13 +111,15 @@ export function TopBar({
   const discoverTitle = TAB_SEARCH_LABEL[discoverTab] ?? 'Поиск серверов';
 
   const breadcrumbTitle =
-    mainView === 'discover'
-      ? discoverTitle
-      : mainView === 'monitoring_all'
-        ? 'Мониторинг всех серверов'
-        : mainView === 'settings'
-          ? 'Настройки и кастомизация'
-          : activeServer?.name ?? 'Выберите сервер';
+    mainView === 'home'
+      ? 'Главная'
+      : mainView === 'discover'
+        ? discoverTitle
+        : mainView === 'monitoring_all'
+          ? 'Мониторинг всех серверов'
+          : mainView === 'settings'
+            ? 'Настройки и кастомизация'
+            : activeServer?.name ?? 'Выберите сервер';
 
   return (
     <header className="h-12 px-2.5 sm:px-3 bg-[#1a1c21] border-b border-[#2a2d35] flex items-center justify-between gap-2 sm:gap-4 select-none shrink-0 z-30">
@@ -124,13 +127,13 @@ export function TopBar({
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <div className="flex items-center gap-2 pr-0.5 sm:pr-1 shrink-0">
           <div
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#16181c] font-bold shadow-sm"
-            style={{ backgroundColor: accentColor }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#0e1522] border border-[#38bdf8]/30 shadow-sm"
+            style={{ borderColor: `color-mix(in srgb, ${accentColor} 38%, transparent)` }}
           >
-            <Server className="w-4 h-4 stroke-[2.4]" />
+            <SaturnLogo size={26} color={accentColor} />
           </div>
           <span className="hidden sm:inline text-[15px] font-bold tracking-tight text-white whitespace-nowrap">
-            ServerForge
+            SaturnHub
           </span>
         </div>
 
@@ -231,6 +234,9 @@ export function TopBar({
             </div>
           ) : (
             <div className="flex items-center gap-2 min-w-0">
+              {mainView === 'home' && (
+                <Home className="w-4 h-4 text-slate-300 shrink-0" />
+              )}
               {mainView === 'discover' && (
                 <Compass className="w-4 h-4 text-slate-300 shrink-0" />
               )}
@@ -249,7 +255,7 @@ export function TopBar({
             type="button"
             onClick={onOpenDownloadApp}
             aria-label="Скачать приложение"
-            title="Скачать ServerForge Hub (EXE / APK)"
+            title="Скачать SaturnHub (EXE / APK)"
             className="h-8 px-2.5 sm:px-3 rounded-full text-[#111417] text-xs font-bold flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer shrink-0"
             style={{ backgroundColor: accentColor }}
           >

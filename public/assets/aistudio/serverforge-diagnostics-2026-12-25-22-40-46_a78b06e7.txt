@@ -1,0 +1,49 @@
+=== ServerForge Hub Diagnostics Report ===
+Generated: 2026-12-25T22:40:46.051Z
+App Version: 1.1.7
+URL: https://ais-dev-f4ia4ahovufogrfugrhal5-387436321871.asia-east1.run.app/
+Browser: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36
+Host OS: linux (x64), Node v22.24.0
+Java: found=false major=none source=none path=none managed=[]
+
+--- Servers (3) ---
+[sa] "sa" | Fabric 1.21.11 (0.16.10) | status=stopped | port=25565 | ram=6144MB | eula=false | jarDownloaded=false | requiredJava=21 | mods=7
+  server.properties:
+    server-port=25565
+    motd=Сервер sa • Fabric 1.21.11
+    max-players=20
+    gamemode=survival
+    difficulty=normal
+    view-distance=12
+    online-mode=false
+    white-list=false
+  diskFiles: (empty)
+  recentLogs (4):
+    [10:12:04] [FabricLoader/INFO] Loading Minecraft 1.21.11 with Fabric Loader 0.16.10
+    [10:12:05] [FabricLoader/INFO] Loaded 7 mods: collective, fabric-api, voicechat, sound_physics_remastered, spark, undeadnights, zombieproofdoors
+    [10:12:08] [voicechat/INFO] Voice chat server bound to UDP port 24454
+    [10:12:09] [ServerMain/INFO] Сервер готов к запуску. Нажмите кнопку "Запустить" сверху.
+
+[fabric-1-21-4] "Fabric 1.21.4" | Fabric 1.21.4 (0.16.10) | status=stopped | port=25566 | ram=4096MB | eula=false | jarDownloaded=false | requiredJava=21 | mods=1
+  server.properties:
+    server-port=25566
+    gamemode=creative
+    difficulty=peaceful
+  diskFiles: (empty)
+  recentLogs (1):
+    [08:40:00] [ServerForge/INFO] Локальный профиль Fabric 1.21.4 готов к запуску.
+
+[skyblock-lab] "SkyBlock Lab" | Paper 1.20.4 (build-196) | status=stopped | port=25567 | ram=4096MB | eula=false | jarDownloaded=false | requiredJava=17 | mods=1
+  server.properties:
+    server-port=25567
+    gamemode=survival
+    difficulty=hard
+  diskFiles: (empty)
+  recentLogs (1):
+    [19:00:10] [Paper/INFO] Paper 1.20.4 (build-196) инициализирован.
+
+--- Backend Events (1) ---
+[2026-12-25T22:32:30.749Z] [Server/INFO] Backend started (node v22.24.0, linux/x64)
+
+--- Browser Events / Errors (1) ---
+[2026-12-25T22:32:44.494Z] [App/INFO] Started on https://ais-dev-f4ia4ahovufogrfugrhal5-387436321871.asia-east1.run.app/

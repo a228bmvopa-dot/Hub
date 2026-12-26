@@ -107,7 +107,7 @@ export interface CatalogOnlineSearchResult {
 
 const CLIENT_SEARCH_CACHE = new Map<string, { expiresAt: number; data: CatalogOnlineSearchResult }>();
 const IN_FLIGHT_SEARCHES = new Map<string, Promise<CatalogOnlineSearchResult>>();
-const CLIENT_CACHE_TTL_MS = 180_000;
+const CLIENT_CACHE_TTL_MS = 300_000;
 
 export function buildCatalogSearchKey(
   filters: Pick<

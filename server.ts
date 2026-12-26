@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import AdmZip from 'adm-zip';
 import { APP_CHANGELOG, APP_RELEASE_DATE, APP_VERSION } from './src/utils/appVersion.ts';
 import type {
   CatalogAuthorProfile,
@@ -77,23 +78,82 @@ function ensureDir(dirPath: string) {
   }
 }
 
+const LOGS_DIR = path.join(DATA_DIR, 'logs');
+const DIAGNOSTICS_LOG_FILE = path.join(LOGS_DIR, 'app-diagnostics.log');
 ensureDir(DATA_DIR);
 ensureDir(CORES_CACHE_DIR);
 ensureDir(SERVERS_DIR);
 ensureDir(RUNTIMES_DIR);
+ensureDir(LOGS_DIR);
 
-const appDiagnosticsLog: { at: string; level: 'INFO' | 'WARN' | 'ERROR'; area: string; message: string }[] = [];
+type DiagnosticEntry = { at: string; level: 'INFO' | 'WARN' | 'ERROR'; area: string; message: string };
+const appDiagnosticsLog: DiagnosticEntry[] = [];
+
+function loadPersistedDiagnostics() {
+  try {
+    if (!fs.existsSync(DIAGNOSTICS_LOG_FILE)) return;
+    const raw = fs.readFileSync(DIAGNOSTICS_LOG_FILE, 'utf8');
+    const lines = raw.split(/\r?\n/).filter(Boolean).slice(-300);
+    for (const line of lines) {
+      const m = line.match(/^\[([^\]]+)\]\s+\[([A-Z]+)\/([^\]]+)\]\s*(.*)$/);
+      if (m) {
+        const lvl = m[2] === 'ERROR' || m[2] === 'WARN' ? m[2] : 'INFO';
+        appDiagnosticsLog.push({ at: m[1], level: lvl, area: m[3], message: m[4] });
+      }
+    }
+  } catch {
+    // ignore read failure
+  }
+}
+
+function appendDiagnosticToDisk(entry: DiagnosticEntry) {
+  try {
+    ensureDir(LOGS_DIR);
+    try {
+      const st = fs.statSync(DIAGNOSTICS_LOG_FILE);
+      if (st.size > 512 * 1024) {
+        const rotated = DIAGNOSTICS_LOG_FILE + '.prev';
+        try {
+          if (fs.existsSync(rotated)) fs.unlinkSync(rotated);
+        } catch {
+          // ignore
+        }
+        fs.renameSync(DIAGNOSTICS_LOG_FILE, rotated);
+      }
+    } catch {
+      // file does not exist yet
+    }
+    const line = `[${entry.at}] [${entry.level}/${entry.area}] ${entry.message.replace(/\r?\n/g, ' | ')}\n`;
+    fs.appendFileSync(DIAGNOSTICS_LOG_FILE, line, 'utf8');
+  } catch {
+    // ignore write failure in read-only env
+  }
+}
+
+loadPersistedDiagnostics();
+
 function recordDiagnostic(level: 'INFO' | 'WARN' | 'ERROR', area: string, message: string) {
-  appDiagnosticsLog.push({
+  const entry: DiagnosticEntry = {
     at: new Date().toISOString(),
     level,
     area,
     message: String(message).slice(0, 1200),
-  });
-  if (appDiagnosticsLog.length > 300) {
-    appDiagnosticsLog.splice(0, appDiagnosticsLog.length - 300);
+  };
+  appDiagnosticsLog.push(entry);
+  if (appDiagnosticsLog.length > 500) {
+    appDiagnosticsLog.splice(0, appDiagnosticsLog.length - 500);
   }
+  appendDiagnosticToDisk(entry);
 }
+
+process.on('uncaughtException', (err) => {
+  recordDiagnostic('ERROR', 'UncaughtException', err?.stack || String(err));
+});
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? reason.stack || reason.message : String(reason);
+  recordDiagnostic('ERROR', 'UnhandledRejection', msg);
+});
+
 recordDiagnostic('INFO', 'Server', `Backend started (node ${process.version}, ${process.platform}/${process.arch})`);
 
 const CLASS_FILE_TO_JAVA: Record<number, number> = {
@@ -263,21 +323,90 @@ async function resolveBestJava(requiredMajor?: number): Promise<{
   };
 }
 
+const inFlightDownloads = new Map<string, Promise<number>>();
+
 async function downloadFileToPath(url: string, destPath: string): Promise<number> {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': USER_AGENT },
-    redirect: 'follow',
-  });
-  if (!res.ok || !res.body) {
-    throw new Error(`Ошибка скачивания (HTTP ${res.status})`);
+  const resolvedDest = path.resolve(destPath);
+  const existing = inFlightDownloads.get(resolvedDest);
+  if (existing) {
+    return existing;
   }
-  ensureDir(path.dirname(destPath));
-  const tempPath = `${destPath}.part`;
-  const writer = fs.createWriteStream(tempPath);
-  await pipeline(Readable.fromWeb(res.body as never), writer);
-  fs.renameSync(tempPath, destPath);
-  const stat = fs.statSync(destPath);
-  return stat.size;
+
+  const task = (async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT },
+      redirect: 'follow',
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Ошибка скачивания (HTTP ${res.status})`);
+    }
+    ensureDir(path.dirname(resolvedDest));
+    const tempPath = `${resolvedDest}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.part`;
+    try {
+      const writer = fs.createWriteStream(tempPath);
+      await pipeline(Readable.fromWeb(res.body as never), writer);
+      const tmpStat = fs.statSync(tempPath);
+      if (tmpStat.size <= 0) {
+        throw new Error('Сервер вернул пустой файл (0 байт)');
+      }
+      fs.renameSync(tempPath, resolvedDest);
+      return tmpStat.size;
+    } catch (err) {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // ignore cleanup error
+      }
+      throw err;
+    }
+  })();
+
+  inFlightDownloads.set(resolvedDest, task);
+  try {
+    return await task;
+  } finally {
+    if (inFlightDownloads.get(resolvedDest) === task) {
+      inFlightDownloads.delete(resolvedDest);
+    }
+  }
+}
+
+async function resolveMojangVanillaServerUrl(mcVersion: string): Promise<string> {
+  const manifest = await fetchJsonWithTimeout<{
+    versions: { id: string; url: string }[];
+  }>('https://launchermeta.mojang.com/mc/game/version_manifest_v2.json', {}, 10000);
+  const match = manifest.versions.find((v) => v.id === mcVersion);
+  if (!match) throw new Error(`Версия Vanilla ${mcVersion} не найдена в манифесте Mojang`);
+  const meta = await fetchJsonWithTimeout<{
+    downloads?: { server?: { url: string } };
+  }>(match.url, {}, 10000);
+  const url = meta.downloads?.server?.url ?? '';
+  if (!url) throw new Error(`Для версии ${mcVersion} нет официального server.jar`);
+  return url;
+}
+
+async function ensureFabricVanillaJar(mcVersion: string, serverDir: string): Promise<{ path: string; sizeBytes: number }> {
+  const cachedVanilla = path.join(
+    CORES_CACHE_DIR,
+    `vanilla-${mcVersion}-official.jar`.replace(/[^a-zA-Z0-9._-]/g, '_'),
+  );
+  const targetVanilla = path.join(serverDir, 'vanilla-server.jar');
+  let sizeBytes = 0;
+
+  if (fs.existsSync(cachedVanilla) && fs.statSync(cachedVanilla).size > 1_000_000) {
+    sizeBytes = fs.statSync(cachedVanilla).size;
+  } else {
+    const vanillaUrl = await resolveMojangVanillaServerUrl(mcVersion);
+    sizeBytes = await downloadFileToPath(vanillaUrl, cachedVanilla);
+  }
+
+  ensureDir(serverDir);
+  if (!fs.existsSync(targetVanilla) || fs.statSync(targetVanilla).size !== sizeBytes) {
+    fs.copyFileSync(cachedVanilla, targetVanilla);
+  }
+  const propsPath = path.join(serverDir, 'fabric-server-launcher.properties');
+  fs.writeFileSync(propsPath, 'serverJar=vanilla-server.jar\n', 'utf8');
+  return { path: targetVanilla, sizeBytes };
 }
 
 function runExecFile(cmd: string, args: string[], timeoutMs = 120000): Promise<void> {
@@ -546,8 +675,15 @@ function loadPersistedHubState(): HubSyncState {
           return {
             servers: parsed.servers.map((srv) => ({
               ...srv,
+              // Never claim a server is running on fresh backend boot — no local Java process exists yet.
+              status: 'stopped' as const,
+              uptimeSeconds: 0,
+              players: [],
               logs: Array.isArray(srv.logs)
                 ? srv.logs.filter((entry) => entry.source !== 'Monitor')
+                : [],
+              telemetry: Array.isArray(srv.telemetry)
+                ? srv.telemetry.map((pt) => ({ ...pt, cpu: 0, gpu: 0, ramMb: 0, rxKbps: 0, txKbps: 0, tps: 0 }))
                 : [],
             })),
             downloads: Array.isArray(parsed.downloads)
@@ -729,9 +865,46 @@ async function createServer() {
     }
   };
 
+  const reconcileServerStatuses = (serversList: HubSyncState['servers']) => {
+    let changed = false;
+    const reconciled = serversList.map((srv) => {
+      const hasLiveProc = runningProcesses.has(srv.id);
+      if (!hasLiveProc && (srv.status === 'running' || srv.status === 'restarting')) {
+        changed = true;
+        return {
+          ...srv,
+          status: 'stopped' as const,
+          uptimeSeconds: 0,
+          players: [],
+          telemetry: Array.isArray(srv.telemetry)
+            ? srv.telemetry.map((pt) => ({ ...pt, cpu: 0, gpu: 0, ramMb: 0, rxKbps: 0, txKbps: 0, tps: 0 }))
+            : [],
+        };
+      }
+      return srv;
+    });
+    return { servers: reconciled, changed };
+  };
+
+  setInterval(() => {
+    const { servers: reconciled, changed } = reconcileServerStatuses(hubState.servers);
+    if (changed) {
+      hubState = {
+        ...hubState,
+        servers: reconciled,
+        updatedAt: Date.now(),
+        lastSourceClientId: 'status-reconciler',
+      };
+      savePersistedHubState(hubState);
+      broadcastSse('state', { state: hubState, connectedClients: getConnectedClientCount() });
+      recordDiagnostic('INFO', 'StatusSync', 'Reset stale running server status with no active Java process');
+    }
+  }, 5000).unref();
+
   const commitHubState = (nextState: HubSyncState) => {
+    const { servers: reconciledServers } = reconcileServerStatuses(nextState.servers);
     if (pendingLogEntries.size > 0) {
-      const mergedServers = nextState.servers.map((srv) => {
+      const mergedServers = reconciledServers.map((srv) => {
         const queued = pendingLogEntries.get(srv.id);
         if (!queued || queued.length === 0) return srv;
         return { ...srv, logs: [...srv.logs, ...queued].slice(-250) };
@@ -739,7 +912,7 @@ async function createServer() {
       pendingLogEntries.clear();
       hubState = { ...nextState, servers: mergedServers };
     } else {
-      hubState = nextState;
+      hubState = { ...nextState, servers: reconciledServers };
     }
     savePersistedHubState(hubState);
     lastLogDiskSaveAt = Date.now();
@@ -1003,6 +1176,43 @@ async function createServer() {
       }
     }
     res.json({ ok: true, writtenFiles, reloadedLive });
+  });
+
+  app.post('/api/hub/servers/:id/delete-mod', (req, res) => {
+    const serverId = req.params.id;
+    const rawFileName = String(req.body?.fileName ?? '').trim().replace(/[\\/]/g, '');
+    const category = String(req.body?.category ?? 'mod');
+    if (!rawFileName) {
+      res.status(400).json({ ok: false, deleted: false });
+      return;
+    }
+    const folders =
+      category === 'plugin'
+        ? ['plugins']
+        : category === 'datapack'
+          ? ['datapacks', 'world/datapacks']
+          : ['mods'];
+    let deleted = false;
+    const root = getServerDir(serverId);
+    for (const folder of folders) {
+      const candidates = [
+        path.join(root, folder, rawFileName),
+        path.join(root, folder, `${rawFileName}.disabled`),
+        path.join(root, folder, rawFileName.replace(/\.disabled$/i, '')),
+      ];
+      for (const candidate of candidates) {
+        try {
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            fs.unlinkSync(candidate);
+            deleted = true;
+            recordDiagnostic('INFO', 'Mods', `Deleted ${candidate}`);
+          }
+        } catch (err) {
+          recordDiagnostic('WARN', 'Mods', `Failed deleting ${candidate}: ${String(err)}`);
+        }
+      }
+    }
+    res.json({ ok: true, deleted });
   });
 
   app.post('/api/hub/servers/:id/install-mod', async (req, res) => {
@@ -1287,8 +1497,60 @@ async function createServer() {
         sizeBytes = await downloadFileToPath(downloadUrl, destPath);
       }
 
+      // If installing a Modrinth .mrpack serverpack, safely extract overrides/ + server-overrides/ (including config/)
+      // and download server-side files declared in modrinth.index.json.
+      if (!skipped && /\.mrpack$/i.test(resolvedFileName) && fs.existsSync(destPath)) {
+        try {
+          const serverRoot = path.resolve(getServerDir(serverId));
+          const zip = new AdmZip(destPath);
+          const entries = zip.getEntries();
+          let extractedOverrides = 0;
+          for (const entry of entries) {
+            if (entry.isDirectory) continue;
+            const norm = entry.entryName.replace(/\\/g, '/');
+            let rel = '';
+            if (norm.startsWith('overrides/')) rel = norm.slice('overrides/'.length);
+            else if (norm.startsWith('server-overrides/')) rel = norm.slice('server-overrides/'.length);
+            if (!rel || rel.includes('..')) continue;
+            const targetFull = path.resolve(serverRoot, rel);
+            if (targetFull !== serverRoot && !targetFull.startsWith(serverRoot + path.sep)) continue;
+            ensureDir(path.dirname(targetFull));
+            fs.writeFileSync(targetFull, entry.getData());
+            extractedOverrides += 1;
+          }
+          const idxEntry = entries.find((e) => e.entryName.replace(/\\/g, '/') === 'modrinth.index.json');
+          let packFilesDownloaded = 0;
+          if (idxEntry) {
+            const idx = JSON.parse(idxEntry.getData().toString('utf8')) as {
+              files?: { path?: string; env?: { server?: string }; downloads?: string[] }[];
+            };
+            for (const pf of (idx.files ?? []).slice(0, 120)) {
+              if (!pf.path || pf.env?.server === 'unsupported') continue;
+              const url = pf.downloads?.find((u) => /^https?:\/\//i.test(u));
+              if (!url) continue;
+              const rel = pf.path.replace(/\\/g, '/').replace(/^\/+/, '');
+              if (!rel || rel.includes('..')) continue;
+              const targetFull = path.resolve(serverRoot, rel);
+              if (targetFull !== serverRoot && !targetFull.startsWith(serverRoot + path.sep)) continue;
+              ensureDir(path.dirname(targetFull));
+              if (!fs.existsSync(targetFull)) {
+                await downloadFileToPath(url, targetFull).catch(() => 0);
+                packFilesDownloaded += 1;
+              }
+            }
+          }
+          recordDiagnostic(
+            'INFO',
+            'Modpack',
+            `Extracted ${resolvedFileName} for ${serverId}: ${extractedOverrides} override/config files, ${packFilesDownloaded} server files`,
+          );
+        } catch (mrErr) {
+          recordDiagnostic('WARN', 'Modpack', `Failed to extract ${resolvedFileName}: ${String(mrErr)}`);
+        }
+      }
+
       const proc = runningProcesses.get(serverId);
-      const isRunning = Boolean(proc) || serverRecord?.status === 'running';
+      const isRunning = Boolean(proc);
       let autoReloaded = false;
       if (category === 'datapack' && proc?.stdin?.writable) {
         try {
@@ -1398,6 +1660,9 @@ async function createServer() {
     try {
       if (fs.existsSync(cachedJar) && fs.statSync(cachedJar).size > 10000) {
         fs.copyFileSync(cachedJar, destJar);
+        if (core === 'Fabric') {
+          await ensureFabricVanillaJar(mcVersion, serverDir);
+        }
         syncServerFilesToDisk(serverId);
         res.json({
           ok: true,
@@ -1503,6 +1768,9 @@ async function createServer() {
 
       const sizeBytes = await downloadFileToPath(downloadUrl, cachedJar);
       fs.copyFileSync(cachedJar, destJar);
+      if (core === 'Fabric') {
+        await ensureFabricVanillaJar(mcVersion, serverDir);
+      }
       syncServerFilesToDisk(serverId);
 
       const now = Date.now();
@@ -1631,6 +1899,16 @@ async function createServer() {
   });
 
   app.get('/api/hub/state', (_req, res) => {
+    const { servers: reconciled, changed } = reconcileServerStatuses(hubState.servers);
+    if (changed) {
+      hubState = {
+        ...hubState,
+        servers: reconciled,
+        updatedAt: Date.now(),
+        lastSourceClientId: 'status-reconciler',
+      };
+      savePersistedHubState(hubState);
+    }
     res.json({
       state: hubState,
       connectedClients: getConnectedClientCount(),
@@ -1761,12 +2039,49 @@ async function createServer() {
 
       if (runningProcesses.has(srvId)) return;
 
-      const args = buildJvmLaunchArgs({
+      const baseArgs = buildJvmLaunchArgs({
         ramMb: srv.ramMb,
         mcVersion: srv.mcVersion,
         nogui: srv.nogui ?? true,
         jvmFlags: srv.jvmFlags,
       });
+      const vanillaJarPath = path.join(serverDir, 'vanilla-server.jar');
+      if (
+        srv.core === 'Fabric' &&
+        (!fs.existsSync(vanillaJarPath) || fs.statSync(vanillaJarPath).size <= 1_000_000)
+      ) {
+        try {
+          appendServerLog(
+            srvId,
+            'INFO',
+            'ServerForge',
+            `Подготовка базового vanilla-server.jar для Fabric ${srv.mcVersion}...`,
+          );
+          const { sizeBytes } = await ensureFabricVanillaJar(srv.mcVersion, serverDir);
+          appendServerLog(
+            srvId,
+            'INFO',
+            'ServerForge',
+            `Базовый vanilla-server.jar готов (${formatBytesLabel(sizeBytes)}).`,
+          );
+        } catch (err) {
+          const msg = `Не удалось предзагрузить vanilla-server.jar для Fabric: ${String(err)}`;
+          appendServerLog(srvId, 'WARN', 'ServerForge', msg);
+          recordDiagnostic('WARN', 'ServerLaunch', `[${srvId}] ${msg}`);
+        }
+      }
+      const jarFlagIdx = baseArgs.indexOf('-jar');
+      const args =
+        srv.core === 'Fabric' &&
+        fs.existsSync(vanillaJarPath) &&
+        fs.statSync(vanillaJarPath).size > 1_000_000 &&
+        jarFlagIdx >= 0
+          ? [
+              ...baseArgs.slice(0, jarFlagIdx),
+              `-Dfabric.gameJarPath=${vanillaJarPath}`,
+              ...baseArgs.slice(jarFlagIdx),
+            ]
+          : baseArgs;
       recordDiagnostic(
         'INFO',
         'ServerLaunch',
@@ -1793,14 +2108,94 @@ async function createServer() {
           });
         }
         for (const line of text.split(/\r?\n/)) {
-          if (!line.trim()) continue;
+          const cleanLine = line.trim();
+          if (!cleanLine) continue;
           const lvl: LogEntry['level'] =
-            isErr || /ERROR|FATAL|Exception|SEVERE/i.test(line)
+            isErr || /ERROR|FATAL|Exception|SEVERE/i.test(cleanLine)
               ? 'ERROR'
-              : /WARN/i.test(line)
+              : /WARN/i.test(cleanLine)
                 ? 'WARN'
                 : 'INFO';
-          appendServerLog(srvId, lvl, 'Server', line.trim());
+          appendServerLog(srvId, lvl, 'Server', cleanLine);
+
+          // Parse real Minecraft player join / leave / disconnect events from stdout
+          const joinMatch = cleanLine.match(/:\s+([A-Za-z0-9_]{2,20})\s+joined the game\b/i);
+          const leaveMatch = cleanLine.match(/:\s+([A-Za-z0-9_]{2,20})\s+(?:left the game|lost connection)/i);
+          const listMatch = cleanLine.match(/There are \d+ of a max of \d+ players online:\s*(.*)$/i);
+          if (joinMatch) {
+            const pName = joinMatch[1];
+            const nowTs = formatTimeStamp(new Date());
+            hubState = {
+              ...hubState,
+              servers: hubState.servers.map((s) => {
+                if (s.id !== srvId) return s;
+                if (s.players.some((p) => p.name.toLowerCase() === pName.toLowerCase())) return s;
+                return {
+                  ...s,
+                  players: [
+                    ...s.players,
+                    {
+                      name: pName,
+                      pingMs: 12,
+                      role: 'player' as const,
+                      joinedAt: nowTs,
+                      health: 20,
+                      dead: false,
+                      gamemode: s.gamemode,
+                      inventory: [],
+                    },
+                  ],
+                };
+              }),
+              updatedAt: Date.now(),
+              lastSourceClientId: 'java-players',
+            };
+            broadcastSse('state', { state: hubState, connectedClients: getConnectedClientCount() });
+          } else if (leaveMatch) {
+            const pName = leaveMatch[1];
+            hubState = {
+              ...hubState,
+              servers: hubState.servers.map((s) => {
+                if (s.id !== srvId) return s;
+                const filtered = s.players.filter((p) => p.name.toLowerCase() !== pName.toLowerCase());
+                if (filtered.length === s.players.length) return s;
+                return { ...s, players: filtered };
+              }),
+              updatedAt: Date.now(),
+              lastSourceClientId: 'java-players',
+            };
+            broadcastSse('state', { state: hubState, connectedClients: getConnectedClientCount() });
+          } else if (listMatch) {
+            const rawNames = listMatch[1]
+              .split(',')
+              .map((n) => n.trim())
+              .filter((n) => /^[A-Za-z0-9_]{2,20}$/.test(n));
+            const nowTs = formatTimeStamp(new Date());
+            hubState = {
+              ...hubState,
+              servers: hubState.servers.map((s) => {
+                if (s.id !== srvId) return s;
+                const existingMap = new Map(s.players.map((p) => [p.name.toLowerCase(), p]));
+                const nextPlayers = rawNames.map(
+                  (nm) =>
+                    existingMap.get(nm.toLowerCase()) ?? {
+                      name: nm,
+                      pingMs: 12,
+                      role: 'player' as const,
+                      joinedAt: nowTs,
+                      health: 20,
+                      dead: false,
+                      gamemode: s.gamemode,
+                      inventory: [],
+                    },
+                );
+                return { ...s, players: nextPlayers };
+              }),
+              updatedAt: Date.now(),
+              lastSourceClientId: 'java-players',
+            };
+            broadcastSse('state', { state: hubState, connectedClients: getConnectedClientCount() });
+          }
         }
       };
 
@@ -2069,7 +2464,8 @@ async function createServer() {
       arch: process.arch,
       nodeVersion: process.version,
       javaStatus,
-      backendLogs: appDiagnosticsLog.slice(-200),
+      backendLogs: appDiagnosticsLog.slice(-300),
+      diagnosticsLogFile: DIAGNOSTICS_LOG_FILE,
       diskServerFiles,
     });
   });
@@ -2709,6 +3105,14 @@ async function createServer() {
       });
     }
   }
+
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const message = err instanceof Error ? err.stack || err.message : String(err);
+    recordDiagnostic('ERROR', 'Express', `${req.method} ${req.originalUrl}: ${message}`);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Внутренняя ошибка сервера' });
+    }
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`ServerForge Hub listening on http://0.0.0.0:${PORT}`);

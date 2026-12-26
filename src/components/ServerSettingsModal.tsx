@@ -945,7 +945,7 @@ export function ServerSettingsModal({
                   <div>
                     <div className="text-sm font-bold text-white">Запуск без графического окна (nogui)</div>
                     <div className="text-xs text-slate-400">
-                      Снижает потребление ОЗУ, выводя логи только в консоль ServerForge.
+                      Снижает потребление ОЗУ, выводя логи только в консоль SaturnHub.
                     </div>
                   </div>
                   {renderSwitch(

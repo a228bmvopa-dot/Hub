@@ -12,10 +12,12 @@ import {
   filterLogEntries,
   filterMods,
   formatActiveServerSummary,
+  formatExactRuDate,
   generateTelemetryTick,
   getWorldDimensions,
   isCoreSupportedForMcVersion,
   isJavaMajorCompatible,
+  pluralizeRuBuilds,
   requiredJavaMajorForMcVersion,
   validateServerForm,
 } from './serverLogic';
@@ -52,11 +54,12 @@ test('createServerInstance builds Fabric server and supports immediate autoStart
   );
 
   assert.equal(srv.id, 'sa-2');
-  assert.equal(srv.status, 'running');
+  assert.equal(srv.status, 'stopped');
   assert.equal(srv.core, 'Fabric');
   assert.equal(srv.loaderVersion, '0.16.10');
-  assert.ok(srv.mods.length >= 2);
-  assert.ok(srv.logs.length >= 3);
+  assert.equal(srv.mods.length, 1);
+  assert.equal(srv.mods[0].name, 'Fabric API');
+  assert.ok(srv.logs.length >= 1);
 });
 
 test('duplicateServerInstance clones server as stopped with next port', () => {
@@ -76,11 +79,24 @@ test('duplicateServerInstance clones server as stopped with next port', () => {
     new Set(),
   );
 
-  const clone = duplicateServerInstance(srv, new Set([srv.id]));
-  assert.equal(clone.name, 'Alpha (копия)');
+  const clone = duplicateServerInstance(
+    srv,
+    new Set([srv.id]),
+    Date.now(),
+    new Set([srv.name.toLowerCase()]),
+  );
+  assert.equal(clone.name, 'Alpha (1)');
   assert.equal(clone.status, 'stopped');
   assert.equal(clone.port, 25566);
   assert.equal(clone.players.length, 0);
+
+  const clone2 = duplicateServerInstance(
+    srv,
+    new Set([srv.id, clone.id]),
+    Date.now(),
+    new Set([srv.name.toLowerCase(), clone.name.toLowerCase()]),
+  );
+  assert.equal(clone2.name, 'Alpha (2)');
 });
 
 test('formatActiveServerSummary shows empty label or active server details', () => {
@@ -126,13 +142,14 @@ test('executeConsoleCommand handles list, say, join, and stop', () => {
     },
     new Set(),
   );
+  srv.status = 'running';
 
   const joinRes = executeConsoleCommand(srv, 'join Alex');
-  assert.equal(joinRes.nextPlayers?.length, 2);
+  assert.equal(joinRes.nextPlayers?.length, 1);
   const srvWithAlex = { ...srv, players: joinRes.nextPlayers! };
 
   const listRes = executeConsoleCommand(srvWithAlex, 'list');
-  assert.match(listRes.logsToAdd[1].message, /2\/20 игроков/);
+  assert.match(listRes.logsToAdd[1].message, /1\/20 игроков/);
   assert.match(listRes.logsToAdd[1].message, /Alex/);
 
   const stopRes = executeConsoleCommand(srvWithAlex, 'stop');
@@ -157,7 +174,7 @@ test('filterMods filters by category and search query', () => {
     new Set(),
   );
 
-  assert.equal(filterMods(srv.mods, 'lithium', 'all').length, 1);
+  assert.equal(filterMods(srv.mods, 'fabric', 'all').length, 1);
   assert.equal(filterMods(srv.mods, '', 'plugin').length, 0);
 });
 
@@ -177,6 +194,7 @@ test('generateTelemetryTick stays within realistic bounds', () => {
     },
     new Set(),
   );
+  srv.status = 'running';
   const point = generateTelemetryTick(srv, 5);
   assert.ok(point.cpu >= 0 && point.cpu <= 100);
   assert.ok(point.gpu >= 0 && point.gpu <= 100);
@@ -408,6 +426,7 @@ test('executeConsoleCommand blocks non-whitelisted players when whitelistEnabled
     },
     new Set(),
   );
+  srv.status = 'running';
   srv.whitelistEnabled = true;
   srv.whitelist = ['Winalery'];
 
@@ -419,7 +438,7 @@ test('executeConsoleCommand blocks non-whitelisted players when whitelistEnabled
     { ...srv, whitelist: ['Winalery', 'Friend'] },
     'join Friend',
   );
-  assert.equal(allowed.nextPlayers?.length, 2);
+  assert.equal(allowed.nextPlayers?.length, 1);
 });
 
 test('iconCatalog encodes, parses, and maintains recent icon history', async () => {
@@ -620,6 +639,7 @@ test('applyServerPowerAction starts, stops, restarts, and blocks conflicting por
     },
     new Set(),
   );
+  srv1.status = 'running';
 
   const srv2 = createServerInstance(
     {
@@ -750,6 +770,7 @@ test('executeConsoleCommand supports kill, resurrect, tpdeath, give, clear, and 
     },
     new Set(),
   );
+  srv.status = 'running';
 
   const joined = executeConsoleCommand(srv, 'join Steve');
   const s1 = { ...srv, players: joined.nextPlayers! };
@@ -843,6 +864,7 @@ test('executeConsoleCommand handles ban, pardon, heal, feed, spawn, time, weathe
     },
     new Set(),
   );
+  srv.status = 'running';
 
   const joined = executeConsoleCommand(srv, 'join Alex');
   const s1 = { ...srv, players: joined.nextPlayers! };
@@ -1145,4 +1167,107 @@ test('isCachedDownloadFresh invalidates stale installer caches on version, size,
     false,
   );
   assert.equal(isCachedDownloadFresh(null, { filename: 'a', sizeBytes: 1, version: '1.1.3' }), false);
+});
+
+test('createInitialServers returns empty list for clean first launch', async () => {
+  const { createInitialServers } = await import('../data/seedData');
+  assert.deepEqual(createInitialServers(), []);
+});
+
+test('createServerInstance starts stopped with empty players and minimal essential mods only', () => {
+  const srv = createServerInstance(
+    {
+      name: 'CleanFabric',
+      description: '',
+      core: 'Fabric',
+      mcVersion: '1.21.4',
+      loaderVersion: '0.16.10',
+      ramMb: 4096,
+      port: 25565,
+      maxPlayers: 10,
+      iconId: 'cube',
+      autoStart: true,
+    },
+    new Set(),
+  );
+  assert.equal(srv.status, 'stopped');
+  assert.deepEqual(srv.players, []);
+  assert.deepEqual(srv.whitelist, []);
+  assert.equal(srv.mods.length, 1);
+  assert.equal(srv.mods[0].name, 'Fabric API');
+
+  const vanilla = createServerInstance(
+    {
+      name: 'Retro125',
+      description: '',
+      core: 'Vanilla',
+      mcVersion: '1.2.5',
+      loaderVersion: 'official',
+      ramMb: 1024,
+      port: 25566,
+      maxPlayers: 8,
+      iconId: 'cube',
+      autoStart: false,
+    },
+    new Set(),
+  );
+  assert.equal(vanilla.mods.length, 0);
+  assert.equal(vanilla.levelType, 'DEFAULT');
+});
+
+test('buildStandardServerProperties matches exact Minecraft era requirements', () => {
+  const p125 = buildStandardServerProperties({
+    mcVersion: '1.2.5',
+    port: 25565,
+    motd: 'Retro',
+    maxPlayers: 10,
+    gamemode: 'adventure',
+    difficulty: 'hard',
+  });
+  assert.match(p125, /^gamemode=1$/m);
+  assert.match(p125, /^difficulty=3$/m);
+  assert.match(p125, /^level-type=DEFAULT$/m);
+  assert.ok(!p125.includes('enable-command-block='));
+  assert.ok(!p125.includes('accepts-transfers='));
+
+  const p1204 = buildStandardServerProperties({
+    mcVersion: '1.20.4',
+    port: 25565,
+    motd: 'Modern',
+    maxPlayers: 20,
+  });
+  assert.ok(!p1204.includes('accepts-transfers='));
+  assert.ok(!p1204.includes('region-file-compression='));
+
+  const p1205 = buildStandardServerProperties({
+    mcVersion: '1.20.5',
+    port: 25565,
+    motd: 'Modern',
+    maxPlayers: 20,
+  });
+  assert.match(p1205, /^accepts-transfers=false$/m);
+  assert.match(p1205, /^region-file-compression=deflate$/m);
+  assert.ok(!p1205.includes('bug-report-link='));
+
+  const p1214 = buildStandardServerProperties({
+    mcVersion: '1.21.4',
+    port: 25565,
+    motd: 'Latest',
+    maxPlayers: 20,
+  });
+  assert.match(p1214, /^bug-report-link=$/m);
+  assert.match(p1214, /^pause-when-empty-seconds=60$/m);
+  assert.match(p1214, /^region-file-compression=deflate$/m);
+});
+
+test('pluralizeRuBuilds and formatExactRuDate format Russian strings cleanly', () => {
+  assert.equal(pluralizeRuBuilds(1), '1 сборке');
+  assert.equal(pluralizeRuBuilds(2), '2 сборкам');
+  assert.equal(pluralizeRuBuilds(5), '5 сборкам');
+  assert.equal(pluralizeRuBuilds(11), '11 сборкам');
+  assert.equal(pluralizeRuBuilds(21), '21 сборке');
+
+  const exact = formatExactRuDate(Date.UTC(2026, 11, 26, 1, 36));
+  assert.match(exact, /2026/);
+  assert.match(exact, / в /);
 });

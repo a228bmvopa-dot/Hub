@@ -360,9 +360,12 @@ export function ModCatalogView({
       setTotalRemoteHits(cached.totalHits || cached.totalModrinth || 0);
       setSearchFailed(false);
       setSearchingOnline(false);
-      // Warm next page in background for instant paging
+      // Warm adjacent pages in background for instant paging
       if ((page * pageSize) < (cached.totalHits || 0)) {
         prefetchCatalogSearch(filters, pageSize, page * pageSize);
+      }
+      if (page > 1) {
+        prefetchCatalogSearch(filters, pageSize, (page - 2) * pageSize);
       }
       return;
     }
@@ -384,9 +387,12 @@ export function ModCatalogView({
           if (!res.liveModrinth && !res.liveCurseforge) {
             setSearchFailed(true);
           } else {
-            // Prefetch next page immediately so flipping pages is instant
+            // Prefetch adjacent pages immediately so flipping pages is instant
             if ((page * pageSize) < (res.totalHits || 0)) {
               prefetchCatalogSearch(filters, pageSize, page * pageSize);
+            }
+            if (page > 1) {
+              prefetchCatalogSearch(filters, pageSize, (page - 2) * pageSize);
             }
           }
         })

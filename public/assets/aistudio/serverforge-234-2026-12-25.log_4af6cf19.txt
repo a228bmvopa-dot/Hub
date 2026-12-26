@@ -1,0 +1,44 @@
+[01:21:11] [ServerForge/INFO] Инициализирован локальный сервер "234" (Fabric 1.21.1 (0.20.1))
+[01:21:11] [ServerForge/INFO] Предзагружаем базовый сервер Minecraft 1.21.1 для Fabric (чтобы избежать таймаута Java)...
+[01:21:13] [ServerForge/INFO] Предзагружаем базовый сервер Minecraft 1.21.1 для Fabric (чтобы избежать таймаута Java)...
+[01:21:31] [ServerForge/INFO] Предзагружаем базовый сервер Minecraft 1.21.1 для Fabric (чтобы избежать таймаута Java)...
+[01:21:47] [ServerForge/INFO] Базовый сервер Minecraft 1.21.1 загружен (49.2 MB) → vanilla-server.jar
+[01:21:47] [ServerForge/INFO] Ядро Fabric 1.21.1 подготовлено из кэша (99.9 KB) → C:\Users\kobyz\AppData\Roaming\react-example\servers\234\server.jar
+[01:21:57] [ServerMain/INFO] Запуск ядра Fabric 1.21.1 (0.20.1) на порту 25565...
+[01:21:57] [Server/INFO] Downloading Minecraft server
+[01:22:05] [ServerForge/INFO] Базовый сервер Minecraft 1.21.1 загружен (0 B) → vanilla-server.jar
+[01:22:06] [ServerMain/INFO] Запуск ядра Fabric 1.21.1 (0.20.1) на порту 25565...
+[01:22:12] [Server/ERROR] Exception in thread "main"
+[01:22:12] [Server/ERROR] java.lang.RuntimeException: Failed to setup fabric server
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.ServerLauncher.main(ServerLauncher.java:58)
+[01:22:12] [Server/ERROR] Caused by: java.io.IOException: Request to https://piston-meta.mojang.com/v1/packages/467f556e32880aa59b8eb2d209e83d96202cf94a/1.21.1.json failed: Read timed out
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.util.HttpClient.tryWithProxies(HttpClient.java:148)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.util.HttpClient.readString(HttpClient.java:54)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.util.FabricService.queryJsonSubstitutedMaven(FabricService.java:44)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.util.LauncherMeta$Version.getVersionMeta(LauncherMeta.java:75)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.server.MinecraftServerDownloader.getVersionMeta(MinecraftServerDownloader.java:69)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.server.MinecraftServerDownloader.getServerDownload(MinecraftServerDownloader.java:73)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.server.MinecraftServerDownloader.downloadMinecraftServer(MinecraftServerDownloader.java:45)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.ServerLauncher.initialise(ServerLauncher.java:104)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.ServerLauncher.main(ServerLauncher.java:56)
+[01:22:12] [Server/ERROR] Caused by: java.net.SocketTimeoutException: Read timed out
+[01:22:12] [Server/ERROR] at java.base/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:278)
+[01:22:12] [Server/ERROR] at java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:304)
+[01:22:12] [Server/ERROR] at java.base/sun.nio.ch.NioSocketImpl.read(NioSocketImpl.java:346)
+[01:22:12] [Server/ERROR] at java.base/sun.nio.ch.NioSocketImpl$1.read(NioSocketImpl.java:796)
+[01:22:12] [Server/ERROR] at java.base/java.net.Socket$SocketInputStream.read(Socket.java:1099)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketInputRecord.read(SSLSocketInputRecord.java:489)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketInputRecord.readHeader(SSLSocketInputRecord.java:483)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketInputRecord.decode(SSLSocketInputRecord.java:160)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLTransport.decode(SSLTransport.java:111)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketImpl.decode(SSLSocketImpl.java:1505)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketImpl.readHandshakeRecord(SSLSocketImpl.java:1420)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketImpl.startHandshake(SSLSocketImpl.java:455)
+[01:22:12] [Server/ERROR] at java.base/sun.security.ssl.SSLSocketImpl.startHandshake(SSLSocketImpl.java:426)
+[01:22:12] [Server/ERROR] at java.base/sun.net.www.protocol.https.HttpsClient.afterConnect(HttpsClient.java:586)
+[01:22:12] [Server/ERROR] at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:190)
+[01:22:12] [Server/ERROR] at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.connect(HttpsURLConnectionImpl.java:141)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.util.HttpClient.openUrl(HttpClient.java:80)
+[01:22:12] [Server/ERROR] at net.fabricmc.installer.util.HttpClient.tryWithProxies(HttpClient.java:144)
+[01:22:12] [Server/ERROR] ... 8 more
+[01:22:12] [ServerForge/WARN] Процесс Java завершился с кодом 1

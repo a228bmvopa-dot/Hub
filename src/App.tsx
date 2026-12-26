@@ -4,7 +4,9 @@ import { AuthorProfileView } from './components/AuthorProfileView';
 import { CreateServerModal } from './components/CreateServerModal';
 import { DownloadAppModal } from './components/DownloadAppModal';
 import { ErrorToastStack } from './components/ErrorToastStack';
+import { HomeView } from './components/HomeView';
 import { HubSettingsView } from './components/HubSettingsView';
+import { IconEditorModal } from './components/IconEditorModal';
 import { LeftRail } from './components/LeftRail';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileConnectModal } from './components/MobileConnectModal';
@@ -14,6 +16,7 @@ import { MonitoringAllView } from './components/MonitoringAllView';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { ProjectDetailView } from './components/ProjectDetailView';
 import { ServerSettingsModal } from './components/ServerSettingsModal';
+import { MiniServerWindow } from './components/MiniServerWindow';
 import { ServerView } from './components/ServerView';
 import { TopBar } from './components/TopBar';
 import {
@@ -44,6 +47,7 @@ import type {
 import {
   applyServerPowerAction,
   completeServerRestart,
+  deleteModFromDisk,
   dispatchServerAction,
   dispatchServerCommand,
   downloadCoreJar,
@@ -143,15 +147,15 @@ export default function App() {
       const cleanLogs = Array.isArray(cleaned.logs)
         ? cleaned.logs.filter((entry) => entry.source !== 'Monitor')
         : [];
-      if (cleaned.status === 'stopped') {
-        const last = cleaned.telemetry?.[cleaned.telemetry.length - 1];
-        const hasNonZero =
-          last && (last.cpu > 0 || last.gpu > 0 || last.ramMb > 0 || last.rxKbps > 0 || last.txKbps > 0);
-        if (hasNonZero) {
-          return {
-            ...cleaned,
-            logs: cleanLogs,
-            telemetry: cleaned.telemetry.map((pt) => ({
+      // Always start cleanly stopped locally until the backend SSE confirms a live Java process.
+      return {
+        ...cleaned,
+        status: 'stopped' as const,
+        uptimeSeconds: 0,
+        players: [],
+        logs: cleanLogs,
+        telemetry: Array.isArray(cleaned.telemetry)
+          ? cleaned.telemetry.map((pt) => ({
               ...pt,
               cpu: 0,
               gpu: 0,
@@ -159,13 +163,8 @@ export default function App() {
               rxKbps: 0,
               txKbps: 0,
               tps: 0,
-            })),
-          };
-        }
-      }
-      return {
-        ...cleaned,
-        logs: cleanLogs,
+            }))
+          : [],
       };
     });
   });
@@ -186,7 +185,7 @@ export default function App() {
 
   const [activeServerId, setActiveServerId] = useState<string>(() => {
     const savedId = localStorage.getItem(LS_ACTIVE_ID);
-    return savedId || 'sa';
+    return savedId || '';
   });
   const [mainView, setMainView] = useState<MainView>('server');
   const [activeTab, setActiveTab] = useState<ServerTab>('content');
@@ -203,12 +202,13 @@ export default function App() {
     useState<CatalogProject[]>(CATALOG_PROJECTS);
 
   const [history, setHistory] = useState<HistoryItem[]>(() => [
-    { view: 'server', serverId: localStorage.getItem(LS_ACTIVE_ID) || 'sa' },
+    { view: 'server', serverId: localStorage.getItem(LS_ACTIVE_ID) || '' },
   ]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
+  const [iconEditorServerId, setIconEditorServerId] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [mobileConnectOpen, setMobileConnectOpen] = useState(false);
   const [downloadAppOpen, setDownloadAppOpen] = useState(false);
@@ -502,7 +502,7 @@ export default function App() {
   );
 
   const accentColor =
-    settings.accentColorHex || ACCENT_HEX[settings.accent] || '#1bd96a';
+    settings.accentColorHex || ACCENT_HEX[settings.accent] || '#38bdf8';
 
   // Propagate selected accent color globally to CSS custom properties
   useEffect(() => {
@@ -984,6 +984,8 @@ export default function App() {
     const copy = duplicateServerInstance(
       source,
       new Set(servers.map((s) => s.id)),
+      Date.now(),
+      new Set(servers.map((s) => s.name.toLowerCase())),
     );
     setServers((prev) => [...prev, copy]);
     markStructuralMutation();
@@ -1113,6 +1115,14 @@ pause
     const isRunning = targetSrv?.status === 'running';
     const isDatapack = targetMod?.category === 'datapack';
 
+    if (targetMod) {
+      void deleteModFromDisk({
+        serverId,
+        fileName: targetMod.fileName,
+        category: targetMod.category,
+      }).catch(() => {});
+    }
+
     setServers((prev) =>
       prev.map((srv) => {
         if (srv.id !== serverId) return srv;
@@ -1125,10 +1135,18 @@ pause
                 ]),
               ).slice(-5)
             : srv.pendingRestartReasons;
+        const targetLower = targetMod?.fileName.toLowerCase();
         return {
           ...srv,
           pendingRestartReasons: nextReasons,
           mods: srv.mods.filter((m) => m.id !== modId),
+          files: targetLower
+            ? srv.files.filter(
+                (f) =>
+                  f.name.toLowerCase() !== targetLower &&
+                  f.name.toLowerCase() !== `${targetLower}.disabled`,
+              )
+            : srv.files,
         };
       }),
     );
@@ -1146,7 +1164,7 @@ pause
         });
       }
     } else {
-      showToast('Мод удалён из сервера');
+      showToast('Мод удалён из сервера и с диска');
     }
   };
 
@@ -1636,6 +1654,49 @@ pause
     [servers],
   );
 
+  const miniServerId = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('mini');
+  }, []);
+
+  const handleOpenMiniWindow = (serverId: string) => {
+    if (window.serverForgeDesktop?.openMiniWindow) {
+      void window.serverForgeDesktop.openMiniWindow(serverId);
+      return;
+    }
+    const url = `${window.location.origin}/?mini=${encodeURIComponent(serverId)}`;
+    window.open(url, `sf-mini-${serverId}`, 'popup=yes,width=920,height=640,resizable=yes');
+  };
+
+  if (miniServerId) {
+    const miniTarget = servers.find((s) => s.id === miniServerId) ?? null;
+    return (
+      <div
+        data-hub-theme={resolvedTheme}
+        style={{ backgroundColor: canvasBg }}
+        className="h-dvh w-full overflow-hidden text-slate-100"
+      >
+        <MiniServerWindow
+          server={miniTarget}
+          accentColor={accentColor}
+          onStart={handleStartServer}
+          onStop={handleStopServer}
+          onRestart={handleRestartServer}
+          onSendCommand={handleSendCommand}
+          onClearLogs={handleClearLogs}
+          onToggleMod={handleToggleMod}
+          onUpdateServer={handleUpdateServer}
+          onToast={showToast}
+        />
+        {toast && (
+          <div className="fixed bottom-16 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl bg-[#22262e] border border-[#3a404d] text-white shadow-xl pointer-events-none z-50">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       data-hub-theme={resolvedTheme}
@@ -1694,13 +1755,120 @@ pause
           showAllMonitoringButton={settings.sidebarAllMonitoring ?? true}
           showProfileButton={settings.sidebarProfileButton ?? true}
           maxServersVisible={settings.sidebarMaxServers ?? 20}
+          visibleCount={settings.sidebarVisibleCount}
+          onChangeVisibleCount={(count) => {
+            setSettings((prev) => ({ ...prev, sidebarVisibleCount: count }));
+            markStructuralMutation();
+          }}
           onChangeView={(view) => navigateTo(view)}
           onSelectServer={(id) => navigateTo('server', id)}
+          onStartServer={handleStartServer}
+          onStopServer={handleStopServer}
+          onOpenFolder={(id) => {
+            const target = servers.find((s) => s.id === id);
+            navigateTo('server', id);
+            setActiveTab('files');
+            if (target) showToast(`Открыта папка: ${target.folderPath}`);
+          }}
+          onOpenIconEditor={(id) => setIconEditorServerId(id)}
+          onResetIcon={(id) => {
+            handleUpdateServer(id, { customIconUrl: undefined, iconId: 'slate:terminal' });
+            showToast('Иконка сервера сброшена');
+          }}
+          onDuplicateServer={handleDuplicateServer}
+          onCreateShortcut={handleCreateShortcut}
+          onOpenServerSettings={(id) => {
+            setActiveServerId(id);
+            setServerSettingsOpen(true);
+          }}
+          onDeleteServer={handleDeleteServer}
           onOpenCreateModal={() => setCreateModalOpen(true)}
           onOpenSettings={openSettingsModal}
         />
 
         <main className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
+          {mainView === 'home' && (
+            <HomeView
+              servers={servers}
+              customGroups={settings.customGroups ?? []}
+              accentColor={accentColor}
+              hostUsername={settings.hostUsername}
+              onSelectServer={(id) => navigateTo('server', id)}
+              onStartServer={handleStartServer}
+              onStopServer={handleStopServer}
+              onRestartServer={handleRestartServer}
+              onCreateShortcut={handleCreateShortcut}
+              onOpenCreateModal={() => setCreateModalOpen(true)}
+              onUpdateServer={handleUpdateServer}
+              onAddGroup={(groupName, initialServerIds = []) => {
+                const clean = groupName.trim();
+                if (!clean) return;
+                setSettings((prev) => {
+                  const existing = prev.customGroups ?? [];
+                  if (existing.some((g) => g.toLowerCase() === clean.toLowerCase())) return prev;
+                  return { ...prev, customGroups: [...existing, clean] };
+                });
+                if (initialServerIds.length > 0) {
+                  const idSet = new Set(initialServerIds);
+                  setServers((prev) =>
+                    prev.map((srv) => (idSet.has(srv.id) ? { ...srv, groupName: clean } : srv)),
+                  );
+                }
+                markStructuralMutation();
+                showToast(`Группа «${clean}» создана`);
+              }}
+              onRenameGroup={(oldName, newName) => {
+                const clean = newName.trim();
+                if (!clean || clean === oldName) return;
+                setSettings((prev) => {
+                  const existing = prev.customGroups ?? [];
+                  if (existing.some((g) => g.toLowerCase() === clean.toLowerCase() && g !== oldName)) {
+                    return prev;
+                  }
+                  return {
+                    ...prev,
+                    customGroups: existing.map((g) => (g === oldName ? clean : g)),
+                  };
+                });
+                setServers((prev) =>
+                  prev.map((srv) => (srv.groupName === oldName ? { ...srv, groupName: clean } : srv)),
+                );
+                markStructuralMutation();
+                showToast(`Группа переименована в «${clean}»`);
+              }}
+              onDeleteGroup={(groupName) => {
+                setSettings((prev) => ({
+                  ...prev,
+                  customGroups: (prev.customGroups ?? []).filter((g) => g !== groupName),
+                }));
+                setServers((prev) =>
+                  prev.map((srv) =>
+                    srv.groupName === groupName ? { ...srv, groupName: undefined } : srv,
+                  ),
+                );
+                markStructuralMutation();
+                showToast(`Группа «${groupName}» удалена`);
+              }}
+              onReorderGroups={(nextGroups) => {
+                setSettings((prev) => ({ ...prev, customGroups: nextGroups }));
+                markStructuralMutation();
+              }}
+              onAssignServersToGroup={(groupName, serverIds) => {
+                const idSet = new Set(serverIds);
+                setServers((prev) =>
+                  prev.map((srv) => {
+                    if (idSet.has(srv.id)) return { ...srv, groupName };
+                    if (srv.groupName === groupName) return { ...srv, groupName: undefined };
+                    return srv;
+                  }),
+                );
+                markStructuralMutation();
+                showToast(`Состав группы «${groupName}» обновлён`);
+              }}
+              onToast={showToast}
+            />
+          )}
+
           {mainView === 'server' && activeServer && (
             <ServerView
               server={activeServer}
@@ -1715,6 +1883,7 @@ pause
               onStop={handleStopServer}
               onRestart={handleRestartServer}
               onOpenSettings={() => setServerSettingsOpen(true)}
+              onOpenMiniWindow={handleOpenMiniWindow}
               onOpenDiscover={() => {
                 setCatalogFilters((prev) => ({ ...prev, tab: 'mods' }));
                 navigateTo('discover');
@@ -1825,6 +1994,36 @@ pause
         accentColor={accentColor}
         onClose={() => setCreateModalOpen(false)}
         onCreate={handleCreateServer}
+        onOpenDiscover={() => navigateTo('discover')}
+        onImportPack={(file) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              if (file.name.endsWith('.json') && typeof reader.result === 'string') {
+                const parsed = JSON.parse(reader.result) as Partial<CreateServerInput>;
+                if (parsed.name && parsed.core && parsed.mcVersion) {
+                  handleCreateServer({
+                    name: parsed.name,
+                    description: parsed.description ?? '',
+                    core: parsed.core,
+                    mcVersion: parsed.mcVersion,
+                    loaderVersion: parsed.loaderVersion ?? 'official',
+                    ramMb: parsed.ramMb ?? 4096,
+                    port: nextAvailablePort,
+                    maxPlayers: parsed.maxPlayers ?? 20,
+                    iconId: parsed.iconId ?? 'frog',
+                    autoStart: false,
+                  });
+                  return;
+                }
+              }
+              showToast(`Файл "${file.name}" принят — создайте сервер через мастер и загрузите файлы во вкладке «Файлы»`);
+            } catch {
+              showError('Ошибка импорта', `Не удалось прочитать файл "${file.name}".`);
+            }
+          };
+          reader.readAsText(file);
+        }}
       />
 
       <ServerSettingsModal
@@ -2095,6 +2294,27 @@ pause
           </div>
         </div>
       )}
+
+      {iconEditorServerId && (() => {
+        const iconSrv = servers.find((s) => s.id === iconEditorServerId);
+        if (!iconSrv) return null;
+        return (
+          <IconEditorModal
+            open
+            initialIconId={iconSrv.iconId}
+            serverName={iconSrv.name}
+            accentColor={accentColor}
+            onClose={() => setIconEditorServerId(null)}
+            onSave={(newIconId) => {
+              handleUpdateServer(iconSrv.id, {
+                iconId: newIconId,
+                customIconUrl: undefined,
+              });
+              setIconEditorServerId(null);
+            }}
+          />
+        );
+      })()}
 
       <OfflineIndicator />
       <ErrorToastStack errors={errors} onDismiss={dismissError} />

@@ -9,9 +9,11 @@ export type ServerTab =
   | 'monitoring'
   | 'logs'
   | 'access'
+  | 'properties'
   | 'manage';
 
 export type MainView =
+  | 'home'
   | 'server'
   | 'discover'
   | 'project'
@@ -105,6 +107,7 @@ export interface LogEntry {
 
 export interface TelemetryPoint {
   time: string;
+  timestampMs?: number;
   cpu: number; // %
   gpu: number; // %
   ramMb: number; // MB
@@ -193,6 +196,11 @@ export interface ServerInstance {
   monitorIntervalMs?: number;
   cpuAlertPct?: number;
   ramAlertPct?: number;
+  groupName?: string;
+  hiddenFromHome?: boolean;
+  accessScope?: 'local' | 'shared';
+  ownerName?: string;
+  lastPingMs?: number;
   launchHistory?: LaunchHistoryEntry[];
   motd: string;
   jvmFlags: string;
@@ -274,6 +282,8 @@ export interface HubSettings {
   sidebarAllMonitoring?: boolean;
   sidebarProfileButton?: boolean;
   sidebarMaxServers?: number;
+  sidebarVisibleCount?: number;
+  customGroups?: string[];
   homeShowRecent?: boolean;
   syncBehavior?: boolean;
   minimizeOnLaunch?: boolean;
@@ -323,6 +333,7 @@ export interface CreateServerInput {
   port: number;
   maxPlayers: number;
   iconId: string;
+  customIconUrl?: string;
   autoStart: boolean;
   hardcore?: boolean;
   gamemode?: 'survival' | 'creative' | 'adventure' | 'spectator';

@@ -58,6 +58,15 @@ interface ProjectDetailViewProps {
 
 type DetailTab = 'description' | 'versions' | 'gallery';
 
+function pluralizeFollowers(count: number): string {
+  const abs = Math.abs(Math.floor(count)) % 100;
+  const n1 = abs % 10;
+  if (abs > 10 && abs < 20) return 'подписчиков';
+  if (n1 > 1 && n1 < 5) return 'подписчика';
+  if (n1 === 1) return 'подписчик';
+  return 'подписчиков';
+}
+
 const CHANNEL_BADGE: Record<
   'release' | 'beta' | 'alpha',
   { letter: string; label: string; bg: string; text: string }
@@ -336,7 +345,7 @@ export function ProjectDetailView({
       {/* Main left content */}
       <div className="flex-1 flex flex-col min-w-0 lg:overflow-y-auto p-3.5 sm:p-6 gap-5">
         {/* Photo 6: Project Header */}
-        <section className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+        <section className="shrink-0 flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0 flex-1">
             {details.project.iconUrl ? (
               <img
@@ -382,7 +391,8 @@ export function ProjectDetailView({
                 <span className="text-slate-600">•</span>
                 <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
                   <Heart className="w-3.5 h-3.5 text-slate-400" />
-                  {details.project.likesCount.toLocaleString('ru-RU')} подписчик
+                  {details.project.likesCount.toLocaleString('ru-RU')}{' '}
+                  {pluralizeFollowers(details.project.likesCount)}
                 </span>
                 <span className="text-slate-600">•</span>
                 {details.project.categories.map((tag) => (
@@ -509,7 +519,7 @@ export function ProjectDetailView({
         {/* Photo 6 & 9: Sub-tabs pill bar (Описание | Версии | Галерея) */}
         <nav
           aria-label="Разделы проекта"
-          className="flex items-center gap-1 p-1 bg-[#22252b] border border-[#2f343f] rounded-full w-fit max-w-full overflow-x-auto"
+          className="shrink-0 flex items-center gap-1 p-1 bg-[#22252b] border border-[#2f343f] rounded-full w-fit max-w-full overflow-x-auto"
         >
           {(
             [
@@ -538,7 +548,7 @@ export function ProjectDetailView({
 
         {/* Tab 1: Описание */}
         {activeTab === 'description' && (
-          <div className="bg-[#1b1d22] border border-[#2a2e37] rounded-xl p-5 space-y-4">
+          <div className="bg-[#1b1d22] border border-[#2a2e37] rounded-xl p-5 space-y-4 min-h-[320px]">
             {loading && (
               <div className="flex items-center gap-2 text-xs text-slate-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -560,7 +570,7 @@ export function ProjectDetailView({
 
         {/* Tab 2: Версии (Photos 9 & 10) */}
         {activeTab === 'versions' && (
-          <div className="space-y-3">
+          <div className="space-y-3 min-h-[320px]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Filter className="w-4 h-4 text-slate-400 mr-1" />
@@ -600,7 +610,7 @@ export function ProjectDetailView({
                       className="absolute left-0 mt-1.5 w-44 bg-[#2c3037] border border-[#3e434e] rounded-2xl shadow-2xl overflow-hidden z-40"
                     >
                       <div className="px-3.5 py-2 border-b border-[#3a3f4a] flex items-center justify-between text-[11px] text-slate-400">
-                        <span>{selectedChannels.length} selected</span>
+                        <span>Выбрано: {selectedChannels.length}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -609,7 +619,7 @@ export function ProjectDetailView({
                           }}
                           className="hover:text-white cursor-pointer"
                         >
-                          Clear
+                          Сбросить
                         </button>
                       </div>
                       <div className="py-1">
@@ -690,7 +700,7 @@ export function ProjectDetailView({
                         </div>
                       </div>
                       <div className="px-3.5 py-1.5 border-b border-[#3a3f4a] flex items-center justify-between text-[11px] text-slate-400">
-                        <span>{selectedGameVersions.length} selected</span>
+                        <span>Выбрано: {selectedGameVersions.length}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -699,7 +709,7 @@ export function ProjectDetailView({
                           }}
                           className="hover:text-white cursor-pointer"
                         >
-                          Clear
+                          Сбросить
                         </button>
                       </div>
                       <div className="max-h-56 overflow-y-auto py-1">
@@ -779,11 +789,11 @@ export function ProjectDetailView({
               <table className="w-full min-w-[640px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#2a2e37] text-xs font-medium text-slate-400">
-                    <th className="px-4 py-2.5">Version</th>
-                    <th className="px-3 py-2.5">Game version</th>
-                    <th className="px-3 py-2.5">Platform</th>
-                    <th className="px-3 py-2.5">Published</th>
-                    <th className="px-3 py-2.5">Downloads</th>
+                    <th className="px-4 py-2.5">Версия</th>
+                    <th className="px-3 py-2.5">Версия игры</th>
+                    <th className="px-3 py-2.5">Платформа</th>
+                    <th className="px-3 py-2.5">Опубликовано</th>
+                    <th className="px-3 py-2.5">Скачивания</th>
                     <th className="px-4 py-2.5 text-right" />
                   </tr>
                 </thead>
@@ -892,7 +902,7 @@ export function ProjectDetailView({
 
         {/* Tab 3: Галерея */}
         {activeTab === 'gallery' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-h-[320px] content-start">
             {details.gallery.length === 0 ? (
               <div className="col-span-full bg-[#1b1d22] border border-[#2a2e37] rounded-xl p-10 text-center text-sm text-slate-400">
                 <ImageIcon className="w-8 h-8 text-slate-500 mx-auto mb-2" />

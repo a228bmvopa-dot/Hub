@@ -1,6 +1,6 @@
 {
   "appId": "com.serverforge.hub",
-  "productName": "ServerForge Hub",
+  "productName": "SaturnHub",
   "directories": {
     "output": "dist-electron"
   },
@@ -28,7 +28,7 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "ServerForge Hub",
+    "shortcutName": "SaturnHub",
     "script": "build/installer.nsi",
     "warningsAsErrors": false
   }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { spawn } = require('child_process');
 const http = require('http');
 const path = require('path');
@@ -7,6 +7,7 @@ const fs = require('fs');
 const SERVER_PORT = Number(process.env.PORT || 3000);
 const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
 let serverProcess = null;
+const miniWindows = new Map();
 
 function waitForServer(url, timeoutMs = 15000) {
   const startedAt = Date.now();
@@ -72,6 +73,57 @@ function stopEmbeddedBackend() {
   }
 }
 
+function openServerMiniWindow(serverId) {
+  const safeId = String(serverId || '').trim();
+  if (!safeId) return false;
+
+  const existing = miniWindows.get(safeId);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return true;
+  }
+
+  const baseUrl = process.env.VITE_DEV_SERVER_URL || SERVER_URL;
+  const targetUrl = `${baseUrl.replace(/\/$/, '')}/?mini=${encodeURIComponent(safeId)}`;
+
+  const mini = new BrowserWindow({
+    width: 920,
+    height: 640,
+    minWidth: 680,
+    minHeight: 480,
+    backgroundColor: '#16181c',
+    title: 'SaturnHub — Отдельное окно сервера',
+    autoHideMenuBar: true,
+    alwaysOnTop: false,
+    movable: true,
+    resizable: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  miniWindows.set(safeId, mini);
+  mini.on('closed', () => {
+    if (miniWindows.get(safeId) === mini) {
+      miniWindows.delete(safeId);
+    }
+  });
+  mini.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  mini.loadURL(targetUrl);
+  return true;
+}
+
+ipcMain.handle('open-server-mini-window', (_event, serverId) => {
+  return openServerMiniWindow(serverId);
+});
+
 async function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -79,7 +131,7 @@ async function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     backgroundColor: '#16181c',
-    title: 'ServerForge Hub',
+    title: 'SaturnHub',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -100,6 +152,15 @@ async function createWindow() {
   }
 
   win.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.origin === SERVER_URL && parsed.searchParams.has('mini')) {
+        openServerMiniWindow(parsed.searchParams.get('mini'));
+        return { action: 'deny' };
+      }
+    } catch {
+      // ignore invalid URL
+    }
     shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -113,6 +174,10 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  for (const mini of miniWindows.values()) {
+    if (!mini.isDestroyed()) mini.destroy();
+  }
+  miniWindows.clear();
   stopEmbeddedBackend();
 });
 
@@ -120,3 +185,4 @@ app.on('window-all-closed', () => {
   stopEmbeddedBackend();
   if (process.platform !== 'darwin') app.quit();
 });
+

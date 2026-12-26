@@ -94,94 +94,169 @@ nsis:
       !insertmacro MUI_LANGUAGE "Vietnamese"
     !macroend
 
-    !include "/tmp/t-6L6p6d/2-messages.nsh"
-    !include "/tmp/t-6L6p6d/1-messages.nsh"
+    !include "/tmp/t-yMQVKn/1-messages.nsh"
+    !include "/tmp/t-yMQVKn/2-messages.nsh"
     !addplugindir /x86-unicode "/root/.cache/electron-builder/nsis-resources-3.4.1/nsis-resources-3.4.1-2jx2y/plugins/x86-unicode"
 
     !include "MUI2.nsh"
-    !include "x64.nsh"
+    !include "nsDialogs.nsh"
     !include "LogicLib.nsh"
 
+    !ifndef APP_PACKAGE_NAME
+      !define APP_PACKAGE_NAME "ServerForge Hub"
+    !endif
     !ifndef PRODUCT_NAME
       !define PRODUCT_NAME "ServerForge Hub"
     !endif
+    !ifndef PRODUCT_FILENAME
+      !define PRODUCT_FILENAME "ServerForge Hub"
+    !endif
     !ifndef VERSION
-      !define VERSION "1.1.2"
+      !define VERSION "1.1.5"
     !endif
-    !ifndef APP_EXECUTABLE_FILENAME
-      !define APP_EXECUTABLE_FILENAME "ServerForge Hub.exe"
-    !endif
-    !ifndef SHORTCUT_NAME
-      !define SHORTCUT_NAME "ServerForge Hub"
-    !endif
-    !ifndef APP_ID
-      !define APP_ID "com.serverforge.hub"
+    !ifndef APP_64
+      !error "APP_64 must be defined by electron-builder"
     !endif
 
-    Unicode true
     Name "${PRODUCT_NAME} ${VERSION}"
+    Caption "Установка ${PRODUCT_NAME} ${VERSION}"
+    InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_FILENAME}"
+    InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
     RequestExecutionLevel user
     SetCompressor /SOLID lzma
-    InstallDir "$LOCALAPPDATA\Programs\ServerForge Hub"
-    InstallDirRegKey HKCU "Software\${APP_ID}" "InstallLocation"
+    Unicode true
+
+    Var ExistingInstallDetected
+    Var InstallMode
+    Var ModePageDialog
+    Var RadioUpdate
+    Var RadioReinstall
+    Var ModeDescLabel
 
     !define MUI_ABORTWARNING
-    !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    !define MUI_FINISHPAGE_RUN_TEXT "Запустить ${PRODUCT_NAME}"
+    !define MUI_WELCOMEPAGE_TITLE "Добро пожаловать в ${PRODUCT_NAME} ${VERSION}"
+    !define MUI_WELCOMEPAGE_TEXT "Мастер установит локальный хаб серверов Minecraft на ваш компьютер.$\r$\n$\r$\n• Все ваши серверы, миры, моды и логи хранятся отдельно в %APPDATA%\ServerForge Hub.$\r$\n• Обновление и переустановка программы НЕ удаляют ваши миры и настройки."
 
     !insertmacro MUI_PAGE_WELCOME
+    Page custom InstallModePageCreate InstallModePageLeave
     !insertmacro MUI_PAGE_DIRECTORY
     !insertmacro MUI_PAGE_INSTFILES
+    !define MUI_FINISHPAGE_RUN "$INSTDIR\${PRODUCT_FILENAME}.exe"
+    !define MUI_FINISHPAGE_RUN_TEXT "Запустить ${PRODUCT_NAME}"
     !insertmacro MUI_PAGE_FINISH
 
     !insertmacro MUI_UNPAGE_CONFIRM
     !insertmacro MUI_UNPAGE_INSTFILES
 
     !insertmacro MUI_LANGUAGE "Russian"
-    !insertmacro MUI_LANGUAGE "English"
 
-    Section "Установить ${PRODUCT_NAME}" SecMain
-      SectionIn RO
+    Function .onInit
+      StrCpy $InstallMode "update"
+      StrCpy $ExistingInstallDetected "0"
+
+      IfFileExists "$INSTDIR\${PRODUCT_FILENAME}.exe" 0 +2
+        StrCpy $ExistingInstallDetected "1"
+
+      ReadRegStr $0 HKCU "Software\${PRODUCT_NAME}" "InstallDir"
+      ${If} $0 != ""
+        StrCpy $INSTDIR "$0"
+        IfFileExists "$INSTDIR\${PRODUCT_FILENAME}.exe" 0 +2
+          StrCpy $ExistingInstallDetected "1"
+      ${EndIf}
+    FunctionEnd
+
+    Function InstallModePageCreate
+      ${If} $ExistingInstallDetected != "1"
+        Abort
+      ${EndIf}
+
+      !insertmacro MUI_HEADER_TEXT "Обнаружена установленная версия" "Выберите режим установки ${PRODUCT_NAME} ${VERSION}"
+
+      nsDialogs::Create 1018
+      Pop $ModePageDialog
+      ${If} $ModePageDialog == error
+        Abort
+      ${EndIf}
+
+      ${NSD_CreateLabel} 0 0 100% 24u "На компьютере уже установлен ${PRODUCT_NAME}. Выберите, как продолжить:"
+      Pop $ModeDescLabel
+
+      ${NSD_CreateRadioButton} 8u 28u 95% 16u "Обновить программу (рекомендуется)"
+      Pop $RadioUpdate
+      ${NSD_CreateLabel} 22u 44u 90% 24u "Заменит файлы приложения на версию ${VERSION}. Все серверы, миры, моды и настройки полностью сохранятся."
+      Pop $0
+
+      ${NSD_CreateRadioButton} 8u 74u 95% 16u "Чистая переустановка программы"
+      Pop $RadioReinstall
+      ${NSD_CreateLabel} 22u 90u 90% 24u "Очистит старую папку программы и установит свежие файлы ${VERSION}. Данные серверов в %APPDATA% останутся нетронутыми."
+      Pop $0
+
+      ${If} $InstallMode == "reinstall"
+        ${NSD_Check} $RadioReinstall
+      ${Else}
+        ${NSD_Check} $RadioUpdate
+      ${EndIf}
+
+      nsDialogs::Show
+    FunctionEnd
+
+    Function InstallModePageLeave
+      ${NSD_GetState} $RadioReinstall $0
+      ${If} $0 == ${BST_CHECKED}
+        StrCpy $InstallMode "reinstall"
+      ${Else}
+        StrCpy $InstallMode "update"
+      ${EndIf}
+    FunctionEnd
+
+    Section "Install"
+      DetailPrint "Закрытие запущенных копий ${PRODUCT_NAME}..."
+      nsExec::ExecToLog 'taskkill /F /IM "${PRODUCT_FILENAME}.exe" /T'
+      Sleep 700
+
+      ${If} $InstallMode == "reinstall"
+        DetailPrint "Очистка предыдущей папки программы..."
+        RMDir /r "$INSTDIR\resources"
+        RMDir /r "$INSTDIR\locales"
+        Delete "$INSTDIR\*.dll"
+        Delete "$INSTDIR\*.pak"
+        Delete "$INSTDIR\*.bin"
+        Delete "$INSTDIR\${PRODUCT_FILENAME}.exe"
+        Delete "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
+      ${EndIf}
+
       SetOutPath "$INSTDIR"
-
-      ; Terminate running instance gracefully if present
-      nsExec::Exec 'taskkill /IM "${APP_EXECUTABLE_FILENAME}" /F'
-
-      ; Extract bundled application archive (x64)
-      InitPluginsDir
-      File "/oname=$PLUGINSDIR\app-64.7z" "${APP_64}"
-      SetOutPath "$INSTDIR"
-      Nsis7z::ExtractWithDetails "$PLUGINSDIR\app-64.7z" "Установка файлов %s..."
+      File /oname=$PLUGINSDIR\app-64.7z "${APP_64}"
+      DetailPrint "Распаковка файлов ${PRODUCT_NAME} ${VERSION}..."
+      Nsis7z::ExtractWithDetails "$PLUGINSDIR\app-64.7z" "Установка файлов... %s"
       Delete "$PLUGINSDIR\app-64.7z"
 
-      ; Save install directory and write native Windows uninstaller
-      WriteRegStr HKCU "Software\${APP_ID}" "InstallLocation" "$INSTDIR"
-      WriteUninstaller "$INSTDIR\Uninstall ${PRODUCT_NAME}.exe"
+      WriteRegStr HKCU "Software\${PRODUCT_NAME}" "InstallDir" "$INSTDIR"
+      WriteRegStr HKCU "Software\${PRODUCT_NAME}" "Version" "${VERSION}"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayName" "${PRODUCT_NAME}"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayVersion" "${VERSION}"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "Publisher" "ServerForge Hub"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayIcon" "$INSTDIR\${PRODUCT_FILENAME}.exe"
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "UninstallString" '"$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"'
+      WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "NoModify" 1
+      WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "NoRepair" 1
 
-      ; Register in Windows "Installed apps / Add or Remove Programs"
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "DisplayName" "${PRODUCT_NAME}"
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "DisplayVersion" "${VERSION}"
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "DisplayIcon" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "InstallLocation" "$INSTDIR"
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "UninstallString" '"$INSTDIR\Uninstall ${PRODUCT_NAME}.exe"'
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "Publisher" "${PRODUCT_NAME}"
-      WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "NoModify" 1
-      WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "NoRepair" 1
+      WriteUninstaller "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
 
-      ; Shortcuts
-      CreateDirectory "$SMPROGRAMS\${SHORTCUT_NAME}"
-      CreateShortcut "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
-      CreateShortcut "$SMPROGRAMS\${SHORTCUT_NAME}\Удалить ${SHORTCUT_NAME}.lnk" "$INSTDIR\Uninstall ${PRODUCT_NAME}.exe"
-      CreateShortcut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
+      CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
+      CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${PRODUCT_FILENAME}.exe"
+      CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Удалить ${PRODUCT_NAME}.lnk" "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
+      CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\${PRODUCT_FILENAME}.exe"
     SectionEnd
 
     Section "Uninstall"
-      nsExec::Exec 'taskkill /IM "${APP_EXECUTABLE_FILENAME}" /F'
+      nsExec::ExecToLog 'taskkill /F /IM "${PRODUCT_FILENAME}.exe" /T'
+      Sleep 500
 
-      Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
-      RMDir /r "$SMPROGRAMS\${SHORTCUT_NAME}"
+      Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+      RMDir /r "$SMPROGRAMS\${PRODUCT_NAME}"
       RMDir /r "$INSTDIR"
 
-      DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
-      DeleteRegKey HKCU "Software\${APP_ID}"
+      DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
+      DeleteRegKey HKCU "Software\${PRODUCT_NAME}"
     SectionEnd

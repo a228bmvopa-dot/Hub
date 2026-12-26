@@ -582,7 +582,7 @@ export function DownloadAppModal({
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Скачать ServerForge Hub"
+      aria-label="Скачать SaturnHub"
       onClick={onClose}
     >
       <div
@@ -594,7 +594,7 @@ export function DownloadAppModal({
             <MonitorDown className="w-5 h-5 shrink-0" style={{ color: accentColor }} />
             <div>
               <h2 className="text-base font-bold text-white leading-tight">
-                Скачать ServerForge Hub
+                Скачать SaturnHub
               </h2>
               <p className="text-[11px] text-slate-400">
                 Версия {data?.version ?? APP_VERSION} · доступно только в веб-версии

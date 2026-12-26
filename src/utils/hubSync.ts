@@ -534,4 +534,23 @@ export async function installModToDisk(params: {
   return (await res.json()) as InstallModResult;
 }
 
-
+export async function deleteModFromDisk(params: {
+  serverId: string;
+  fileName: string;
+  category: 'mod' | 'plugin' | 'datapack';
+}): Promise<{ ok: boolean; deleted: boolean }> {
+  try {
+    const res = await fetch(
+      `/api/hub/servers/${encodeURIComponent(params.serverId)}/delete-mod`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: params.fileName, category: params.category }),
+      },
+    );
+    if (!res.ok) return { ok: false, deleted: false };
+    return (await res.json()) as { ok: boolean; deleted: boolean };
+  } catch {
+    return { ok: false, deleted: false };
+  }
+}

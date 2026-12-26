@@ -39,6 +39,7 @@ import type {
   ServerInstance,
 } from '../types/server';
 import { PWAInstallButton } from './PWAInstallBanner';
+import { SaturnLogo } from './SaturnLogo';
 import { APP_VERSION } from '../utils/appVersion';
 import { buildFullDiagnosticsReport, downloadTextFile } from '../utils/diagnosticsLog';
 
@@ -56,14 +57,14 @@ interface HubSettingsViewProps {
 }
 
 const ACCENT_PRESETS: { color: string; label: string }[] = [
-  { color: '#1bd96a', label: 'Modrinth Зелёный' },
+  { color: '#38bdf8', label: 'Сатурн Небесный' },
+  { color: '#0ea5e9', label: 'Орбитальный синий' },
+  { color: '#3b82f6', label: 'Глубокий синий' },
   { color: '#14b8a6', label: 'Бирюзовый' },
-  { color: '#38bdf8', label: 'Небесный' },
-  { color: '#3b82f6', label: 'Синий' },
-  { color: '#a78bfa', label: 'Индиго' },
-  { color: '#f472b6', label: 'Розовый' },
-  { color: '#fb7185', label: 'Алый' },
+  { color: '#1bd96a', label: 'Изумрудный' },
   { color: '#f59e0b', label: 'Янтарный' },
+  { color: '#fb7185', label: 'Коралловый' },
+  { color: '#94a3b8', label: 'Стальной' },
 ];
 
 const NAV_GROUPS: {
@@ -306,7 +307,7 @@ export function HubSettingsView({
   const handleExportDebug = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      app: `ServerForge ${APP_VERSION}`,
+      app: `SaturnHub ${APP_VERSION}`,
       settings: {
         ...settings,
         hostAvatarUrl: settings.hostAvatarUrl ? '[custom-image]' : '',
@@ -439,13 +440,13 @@ export function HubSettingsView({
 
             <div className="pt-4 mt-4 border-t border-[#262932] px-2 flex items-center gap-2.5 text-[11px] text-slate-500">
               <div
-                className="w-6 h-6 rounded-md flex items-center justify-center text-[#15181c] shrink-0"
-                style={{ backgroundColor: accentColor }}
+                className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-[#0e1522] border"
+                style={{ borderColor: `color-mix(in srgb, ${accentColor} 38%, transparent)` }}
               >
-                <Server className="w-3.5 h-3.5 stroke-[2.4]" />
+                <SaturnLogo size={22} color={accentColor} />
               </div>
               <div className="leading-tight">
-                <div className="font-semibold text-slate-400">ServerForge {APP_VERSION}</div>
+                <div className="font-semibold text-slate-300">SaturnHub {APP_VERSION}</div>
                 <div>Локальный хаб</div>
               </div>
             </div>
@@ -460,7 +461,7 @@ export function HubSettingsView({
                   <div>
                     <h2 className="text-base font-bold text-white">Тема</h2>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Выберите тему оформления для ServerForge.
+                      Выберите тему оформления для SaturnHub.
                     </p>
                   </div>
 
@@ -611,7 +612,7 @@ export function HubSettingsView({
                       <input
                         type="color"
                         aria-label="Выбрать цвет из палитры"
-                        value={activeHex.startsWith('#') ? activeHex : '#1bd96a'}
+                        value={activeHex.startsWith('#') ? activeHex : '#38bdf8'}
                         onChange={(e) => update({ accentColorHex: e.target.value })}
                         className="w-5 h-5 rounded-full border-0 bg-transparent p-0 cursor-pointer"
                       />
@@ -725,7 +726,7 @@ export function HubSettingsView({
                       <span>Телефон и установка PWA</span>
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Установите ServerForge на телефон или откройте QR-код для мгновенной синхронизации.
+                      Установите SaturnHub на телефон или откройте QR-код для мгновенной синхронизации.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -913,7 +914,7 @@ export function HubSettingsView({
                         Сворачивание приложения
                       </div>
                       <div className="text-xs text-slate-400">
-                        Сворачивать ServerForge при запуске локального клиента игры.
+                        Сворачивать SaturnHub при запуске локального клиента игры.
                       </div>
                     </div>
                     <Switch
@@ -1303,7 +1304,7 @@ export function HubSettingsView({
                   <div>
                     <div className="text-sm font-bold text-white">Discord Rich Presence</div>
                     <div className="text-xs text-slate-400">
-                      Показывать активный сервер ServerForge в статусе Discord.
+                      Показывать активный сервер SaturnHub в статусе Discord.
                     </div>
                   </div>
                   <Switch

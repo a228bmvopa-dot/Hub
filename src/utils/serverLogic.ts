@@ -241,7 +241,7 @@ export function buildStandardServerProperties(opts: {
   levelType?: string;
   generateStructures?: boolean;
 }): string {
-  const { major, minor } = parseMcVersionParts(opts.mcVersion);
+  const { major, minor, patch } = parseMcVersionParts(opts.mcVersion);
   const gmStr = opts.gamemode ?? 'survival';
   const diffStr = opts.difficulty ?? 'normal';
 
@@ -293,15 +293,18 @@ export function buildStandardServerProperties(opts: {
         : (opts.levelType ?? 'default').replace(/^minecraft\\?:/i, '')
       : opts.levelType ?? 'minecraft\\:normal';
 
+  const isAtLeast1205 = major > 1 || minor > 20 || (minor === 20 && patch >= 5);
+  const isAtLeast1210 = major > 1 || minor >= 21;
+  const isAtLeast1212 = major > 1 || minor > 21 || (minor === 21 && patch >= 2);
   const lines = [
     '#Minecraft server properties',
     `#${new Date().toUTCString()}`,
-    ...(major > 1 || minor >= 20 ? ['accepts-transfers=false'] : []),
+    ...(isAtLeast1205 ? ['accepts-transfers=false'] : []),
     'allow-flight=false',
     'allow-nether=true',
     'broadcast-console-to-ops=true',
     'broadcast-rcon-to-ops=true',
-    ...(major > 1 || minor >= 21 ? ['bug-report-link='] : []),
+    ...(isAtLeast1210 ? ['bug-report-link='] : []),
     `difficulty=${diffStr}`,
     `enable-command-block=${opts.enableCommandBlock ?? false}`,
     'enable-jmx-monitoring=false',
@@ -332,7 +335,7 @@ export function buildStandardServerProperties(opts: {
     'network-compression-threshold=256',
     `online-mode=${opts.onlineMode ?? false}`,
     'op-permission-level=4',
-    ...(major > 1 || minor >= 21 ? ['pause-when-empty-seconds=60'] : []),
+    ...(isAtLeast1212 ? ['pause-when-empty-seconds=60'] : []),
     'player-idle-timeout=0',
     'prevent-proxy-connections=false',
     `pvp=${opts.pvp ?? true}`,
@@ -340,7 +343,7 @@ export function buildStandardServerProperties(opts: {
     'rate-limit=0',
     'rcon.password=',
     'rcon.port=25575',
-    ...(major > 1 || minor >= 20 ? ['region-file-compression=deflate'] : []),
+    ...(isAtLeast1205 ? ['region-file-compression=deflate'] : []),
     'require-resource-pack=false',
     'resource-pack=',
     'resource-pack-id=',
@@ -413,6 +416,7 @@ export function createInitialTelemetry(ramMb: number, running: boolean): Telemet
     const t = new Date(now - i * 2000);
     points.push({
       time: formatTimeStamp(t),
+      timestampMs: t.getTime(),
       cpu: running ? Math.round(14 + Math.sin(i * 0.6) * 6) : 0,
       gpu: running ? Math.round(10 + Math.cos(i * 0.5) * 4) : 0,
       ramMb: running ? Math.round(ramMb * 0.42) : 0,
@@ -451,19 +455,6 @@ export function createServerInstance(
             iconBg: '#2b3328',
             iconSymbol: 'scroll',
             description: 'Базовый API для работы модов на Fabric.',
-          },
-          {
-            id: `${id}-lithium`,
-            name: 'Lithium',
-            author: 'jellysquid3',
-            version: `mc${input.mcVersion}-0.14.7`,
-            fileName: `lithium-fabric-mc${input.mcVersion}-0.14.7.jar`,
-            category: 'mod',
-            enabled: true,
-            sizeKb: 640,
-            iconBg: '#2e2b38',
-            iconSymbol: 'zap',
-            description: 'Оптимизация тикрейта и физики сервера без изменения механик.',
           },
         ]
       : [];
@@ -507,8 +498,9 @@ export function createServerInstance(
     core: input.core,
     mcVersion: input.mcVersion,
     loaderVersion: input.loaderVersion,
-    status: input.autoStart ? 'running' : 'stopped',
+    status: 'stopped',
     iconId: input.iconId || 'frog',
+    customIconUrl: input.customIconUrl,
     port: input.port,
     ramMb: input.ramMb,
     maxPlayers: input.maxPlayers,
@@ -520,11 +512,11 @@ export function createServerInstance(
     simulationDistance: 10,
     spawnMonsters,
     enableCommandBlock,
-    levelType: 'minecraft\\:normal',
+    levelType: isLegacyMcVersion(input.mcVersion) ? 'DEFAULT' : 'minecraft\\:normal',
     generateStructures: true,
     onlineMode,
     whitelistEnabled: false,
-    whitelist: ['Winalery'],
+    whitelist: [],
     eulaAccepted: false,
     coreJarDownloaded: false,
     connectionMethod: 'wifi',
@@ -537,23 +529,10 @@ export function createServerInstance(
     autoRestart: false,
     uptimeSeconds: 0,
     totalPlaySeconds: 0,
-    lastRunAt: input.autoStart ? now : null,
+    lastRunAt: null,
     createdAt: now,
     folderPath: `C:\\ServerForge\\servers\\${id}`,
-    players: input.autoStart
-      ? [
-          {
-            name: 'Winalery',
-            pingMs: 14,
-            role: 'admin',
-            joinedAt: ts,
-            health: 20,
-            dead: false,
-            gamemode,
-            inventory: [],
-          },
-        ]
-      : [],
+    players: [],
     mods: defaultMods,
     files: [
       {
@@ -640,8 +619,18 @@ export function duplicateServerInstance(
   source: ServerInstance,
   existingIds: Set<string>,
   now = Date.now(),
+  existingNames?: Set<string>,
 ): ServerInstance {
-  const copyName = `${source.name} (копия)`;
+  const baseName = source.name.replace(/\s*\(\d+\)\s*$/, '').trim() || source.name;
+  let num = 1;
+  let copyName = `${baseName} (${num})`;
+  while (
+    existingIds.has(slugifyServerId(copyName, new Set())) ||
+    existingNames?.has(copyName.toLowerCase())
+  ) {
+    num += 1;
+    copyName = `${baseName} (${num})`;
+  }
   const id = slugifyServerId(copyName, existingIds);
   return {
     ...source,
@@ -663,11 +652,33 @@ export function duplicateServerInstance(
         timestamp: formatTimeStamp(new Date(now)),
         level: 'INFO',
         source: 'ServerForge',
-        message: `Создана полная копия сервера "${source.name}"`,
+        message: `Создана точная копия сервера "${source.name}"`,
       },
     ],
     telemetry: createInitialTelemetry(source.ramMb, false),
   };
+}
+
+export function pluralizeRuBuilds(count: number): string {
+  const n = Math.abs(count) % 100;
+  const n1 = n % 10;
+  if (n > 10 && n < 20) return `${count} сборкам`;
+  if (n1 === 1) return `${count} сборке`;
+  return `${count} сборкам`;
+}
+
+export function formatExactRuDate(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  const datePart = d.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString('ru-RU', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${datePart} в ${timePart}`;
 }
 
 export interface ExtraModFilters {
@@ -922,10 +933,12 @@ export function generateTelemetryTick(
   server: ServerInstance,
   tickSeed: number,
 ): TelemetryPoint {
-  const time = formatTimeStamp();
+  const nowMs = Date.now();
+  const time = formatTimeStamp(new Date(nowMs));
   if (server.status === 'stopped') {
     return {
       time,
+      timestampMs: nowMs,
       cpu: 0,
       gpu: 0,
       ramMb: 0,
@@ -946,7 +959,7 @@ export function generateTelemetryTick(
   const txKbps = Math.max(24, Math.round(58 + server.players.length * 48 + Math.cos(tickSeed * 0.6) * 24));
   const tps = Number(Math.min(20, Math.max(17.8, 20 - Math.max(0, cpu - 75) * 0.06)).toFixed(1));
 
-  return { time, cpu, gpu, ramMb, rxKbps, txKbps, tps };
+  return { time, timestampMs: nowMs, cpu, gpu, ramMb, rxKbps, txKbps, tps };
 }
 
 export function requiredJavaMajorForMcVersion(mcVersion: string): number {

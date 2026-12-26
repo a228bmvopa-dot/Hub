@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
@@ -53,6 +54,7 @@ import {
   UserPlus,
   Users,
   Wifi,
+  X,
 } from 'lucide-react';
 import type {
   HubWidgetsConfig,
@@ -77,10 +79,12 @@ import {
   type ServerPortStatus,
 } from '../utils/hubSync';
 import {
+  buildStandardServerProperties,
   filterMods,
   formatDuration,
   formatRelativeTime,
   getWorldDimensions,
+  isLegacyMcVersion,
   type WorldDimensionEntry,
 } from '../utils/serverLogic';
 import { ConsoleTab } from './ConsoleTab';
@@ -101,6 +105,7 @@ interface ServerViewProps {
   onStop: (serverId: string) => void;
   onRestart: (serverId: string) => void;
   onOpenSettings: () => void;
+  onOpenMiniWindow?: (serverId: string) => void;
   onOpenDiscover: () => void;
   onChangeIcon: (serverId: string, iconId: string) => void;
   onDuplicateServer: (serverId: string) => void;
@@ -145,6 +150,7 @@ export function ServerView({
   onStop,
   onRestart,
   onOpenSettings,
+  onOpenMiniWindow,
   onOpenDiscover,
   onChangeIcon,
   onDuplicateServer,
@@ -213,6 +219,7 @@ export function ServerView({
   const [netInfo, setNetInfo] = useState<HubNetworkInfo | null>(null);
   const [portStatus, setPortStatus] = useState<ServerPortStatus | null>(null);
   const [playitDraft, setPlayitDraft] = useState(server.playitAddress ?? '');
+  const [copiedAddrKey, setCopiedAddrKey] = useState<string | null>(null);
 
   // Host OS real resources (Monitoring tab)
   const [hostResources, setHostResources] = useState<HostResourcesInfo | null>(null);
@@ -223,6 +230,31 @@ export function ServerView({
   const [broadcastText, setBroadcastText] = useState('');
   const [giveItemId, setGiveItemId] = useState('minecraft:diamond');
   const [giveCount, setGiveCount] = useState(1);
+  const [openPlayerTabs, setOpenPlayerTabs] = useState<string[]>([]);
+  const [activePlayerTab, setActivePlayerTab] = useState<string | null>(null);
+  const [openPlayerMenu, setOpenPlayerMenu] = useState<string | null>(null);
+  const [playerCommandDraft, setPlayerCommandDraft] = useState('');
+
+  // Server properties tab draft state (separate MOTD from hub name/description)
+  const [propMotd, setPropMotd] = useState(server.motd ?? '');
+  const [propOnlineMode, setPropOnlineMode] = useState(Boolean(server.onlineMode));
+  const [propHardcore, setPropHardcore] = useState(Boolean(server.hardcore));
+  const [propPvp, setPropPvp] = useState(server.pvp ?? true);
+  const [propGamemode, setPropGamemode] = useState<ServerInstance['gamemode']>(server.gamemode);
+  const [propDifficulty, setPropDifficulty] = useState<ServerInstance['difficulty']>(server.difficulty);
+  const [propMaxPlayers, setPropMaxPlayers] = useState(server.maxPlayers);
+  const [propPort, setPropPort] = useState(server.port);
+  const [propViewDistance, setPropViewDistance] = useState(server.viewDistance ?? 10);
+  const [propSimDistance, setPropSimDistance] = useState(server.simulationDistance ?? 10);
+  const [propSpawnMonsters, setPropSpawnMonsters] = useState(server.spawnMonsters ?? true);
+  const [propCommandBlock, setPropCommandBlock] = useState(server.enableCommandBlock ?? false);
+  const [propGenerateStructures, setPropGenerateStructures] = useState(server.generateStructures ?? true);
+  const [propLevelSeed, setPropLevelSeed] = useState(server.worlds[0]?.seed ?? '');
+  const [propLevelType, setPropLevelType] = useState(
+    server.levelType || (isLegacyMcVersion(server.mcVersion) ? 'DEFAULT' : 'minecraft:normal'),
+  );
+  const [propWhitelist, setPropWhitelist] = useState(Boolean(server.whitelistEnabled));
+  const [propAccessScope, setPropAccessScope] = useState<'local' | 'shared'>(server.accessScope ?? 'local');
 
   // Monitoring launch history expanded row
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
@@ -231,6 +263,7 @@ export function ServerView({
   const filterMenuRef = useRef<HTMLDivElement>(null);
   const worldMenuRef = useRef<HTMLDivElement>(null);
   const modMenuRef = useRef<HTMLDivElement>(null);
+  const playerMenuRef = useRef<HTMLDivElement>(null);
   const fileUploadRef = useRef<HTMLInputElement>(null);
   const iconFileUploadRef = useRef<HTMLInputElement>(null);
 
@@ -320,6 +353,30 @@ export function ServerView({
     setOpenWorldMenuId(null);
     setOpenedDimension(null);
     setEditingWorldId(null);
+    setOpenPlayerTabs([]);
+    setActivePlayerTab(null);
+    setOpenPlayerMenu(null);
+    setPlayerCommandDraft('');
+    setPropMotd(server.motd ?? '');
+    setPropOnlineMode(Boolean(server.onlineMode));
+    setPropHardcore(Boolean(server.hardcore));
+    setPropPvp(server.pvp ?? true);
+    setPropGamemode(server.gamemode);
+    setPropDifficulty(server.difficulty);
+    setPropMaxPlayers(server.maxPlayers);
+    setPropPort(server.port);
+    setPropViewDistance(server.viewDistance ?? 10);
+    setPropSimDistance(server.simulationDistance ?? 10);
+    setPropSpawnMonsters(server.spawnMonsters ?? true);
+    setPropCommandBlock(server.enableCommandBlock ?? false);
+    setPropGenerateStructures(server.generateStructures ?? true);
+    setPropLevelSeed(server.worlds[0]?.seed ?? '');
+    setPropLevelType(
+      server.levelType || (isLegacyMcVersion(server.mcVersion) ? 'DEFAULT' : 'minecraft:normal'),
+    );
+    setPropWhitelist(Boolean(server.whitelistEnabled));
+    setPropAccessScope(server.accessScope ?? 'local');
+    setPlayitDraft(server.playitAddress ?? '');
   }, [server.id]);
 
   useEffect(() => {
@@ -338,6 +395,9 @@ export function ServerView({
       }
       if (modMenuRef.current && !modMenuRef.current.contains(e.target as Node)) {
         setOpenModMenuId(null);
+      }
+      if (playerMenuRef.current && !playerMenuRef.current.contains(e.target as Node)) {
+        setOpenPlayerMenu(null);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -515,7 +575,114 @@ export function ServerView({
 
   const latestTelemetry = server.telemetry[server.telemetry.length - 1];
 
-  const tabs: { id: ServerTab; label: string; icon: React.ReactNode }[] = [
+  const logIssueCounts = useMemo(() => {
+    let errors = 0;
+    let warns = 0;
+    for (const entry of server.logs) {
+      if (entry.level === 'ERROR') errors += 1;
+      else if (entry.level === 'WARN') warns += 1;
+    }
+    return { errors, warns, total: errors + warns };
+  }, [server.logs]);
+
+  const propsPreview = useMemo(
+    () =>
+      buildStandardServerProperties({
+        mcVersion: server.mcVersion,
+        port: Math.min(65535, Math.max(1024, Number(propPort) || 25565)),
+        motd: propMotd.trim() || server.name,
+        maxPlayers: Math.max(1, Math.min(500, Number(propMaxPlayers) || 20)),
+        gamemode: propGamemode,
+        difficulty: propDifficulty,
+        hardcore: propHardcore,
+        pvp: propPvp,
+        onlineMode: propOnlineMode,
+        whitelistEnabled: propWhitelist,
+        viewDistance: Math.max(2, Math.min(32, Number(propViewDistance) || 10)),
+        simulationDistance: Math.max(2, Math.min(32, Number(propSimDistance) || 10)),
+        spawnMonsters: propSpawnMonsters,
+        enableCommandBlock: propCommandBlock,
+        levelName: primaryWorld.name || 'world',
+        levelSeed: propLevelSeed,
+        levelType: propLevelType,
+        generateStructures: propGenerateStructures,
+      }),
+    [
+      server.mcVersion,
+      server.name,
+      primaryWorld.name,
+      propPort,
+      propMotd,
+      propMaxPlayers,
+      propGamemode,
+      propDifficulty,
+      propHardcore,
+      propPvp,
+      propOnlineMode,
+      propWhitelist,
+      propViewDistance,
+      propSimDistance,
+      propSpawnMonsters,
+      propCommandBlock,
+      propLevelSeed,
+      propLevelType,
+      propGenerateStructures,
+    ],
+  );
+
+  const handleSaveProperties = () => {
+    const safePort = Math.min(65535, Math.max(1024, Number(propPort) || 25565));
+    const safeMaxPlayers = Math.max(1, Math.min(500, Number(propMaxPlayers) || 20));
+    const safeViewDist = Math.max(2, Math.min(32, Number(propViewDistance) || 10));
+    const safeSimDist = Math.max(2, Math.min(32, Number(propSimDistance) || 10));
+    const nextWorlds =
+      server.worlds.length > 0
+        ? server.worlds.map((w, idx) => (idx === 0 ? { ...w, seed: propLevelSeed } : w))
+        : [{ ...primaryWorld, seed: propLevelSeed }];
+    onUpdateServer(server.id, {
+      motd: propMotd.trim(),
+      onlineMode: propOnlineMode,
+      hardcore: propHardcore,
+      pvp: propPvp,
+      gamemode: propGamemode,
+      difficulty: propDifficulty,
+      maxPlayers: safeMaxPlayers,
+      port: safePort,
+      viewDistance: safeViewDist,
+      simulationDistance: safeSimDist,
+      spawnMonsters: propSpawnMonsters,
+      enableCommandBlock: propCommandBlock,
+      generateStructures: propGenerateStructures,
+      levelType: propLevelType,
+      whitelistEnabled: propWhitelist,
+      accessScope: propAccessScope,
+      worlds: nextWorlds,
+    });
+    void syncServerAccessFiles(server.id).catch(() => {});
+    onToast(
+      isRunning
+        ? 'server.properties сохранён. Перезапустите сервер для применения изменений.'
+        : 'server.properties сохранён на диск',
+    );
+  };
+
+  const openPlayerTab = (nick: string) => {
+    setOpenPlayerTabs((prev) => (prev.includes(nick) ? prev : [...prev, nick]));
+    setActivePlayerTab(nick);
+    setOpenPlayerMenu(null);
+  };
+
+  const closePlayerTab = (nick: string) => {
+    setOpenPlayerTabs((prev) => {
+      const next = prev.filter((item) => item !== nick);
+      if (activePlayerTab === nick) {
+        setActivePlayerTab(next.length > 0 ? next[next.length - 1] : null);
+      }
+      return next;
+    });
+  };
+
+  const tabs: { id: ServerTab; label: string; icon: React.ReactNode; badge?: number; badgeTone?: 'error' | 'warn' }[] = [
     { id: 'content', label: 'Контент', icon: <Package className="w-3.5 h-3.5" /> },
     ...(showFilesTab
       ? [{ id: 'files' as const, label: 'Файлы', icon: <Folder className="w-3.5 h-3.5" /> }]
@@ -526,9 +693,15 @@ export function ServerView({
     ...(showMonitoringTab
       ? [{ id: 'monitoring' as const, label: 'Мониторинг', icon: <Activity className="w-3.5 h-3.5" /> }]
       : []),
-    { id: 'logs', label: 'Журнал', icon: <Terminal className="w-3.5 h-3.5" /> },
-    { id: 'access', label: 'Доступ', icon: <Shield className="w-3.5 h-3.5" /> },
-    { id: 'manage', label: 'Управление', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+    {
+      id: 'logs',
+      label: 'Журнал',
+      icon: <Terminal className="w-3.5 h-3.5" />,
+      badge: logIssueCounts.total > 0 ? logIssueCounts.total : undefined,
+      badgeTone: logIssueCounts.errors > 0 ? 'error' : 'warn',
+    },
+    { id: 'properties', label: 'Свойства', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+    { id: 'manage', label: 'Управление', icon: <Users className="w-3.5 h-3.5" /> },
   ];
 
   const whitelistList = server.whitelist ?? [];
@@ -605,6 +778,77 @@ export function ServerView({
                 {server.players.length}/{server.maxPlayers} игроков
               </span>
             </div>
+
+            {/* Compact Local Address + Copy IP Bar (plus external address if configured) */}
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
+              <div
+                className="inline-flex items-center gap-2 pl-2.5 pr-1 py-1 rounded-lg bg-[#1b1e24] border border-[#2e333e] text-xs"
+                data-testid="local-address-bar"
+              >
+                <span className="text-slate-400">Локальный адрес</span>
+                <span className="font-mono font-semibold text-white select-all tabular-nums">
+                  127.0.0.1:{server.port}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const addr = `127.0.0.1:${server.port}`;
+                    navigator.clipboard?.writeText(addr).catch(() => {});
+                    setCopiedAddrKey('local');
+                    onToast(`Скопирован IP: ${addr}`);
+                    window.setTimeout(() => setCopiedAddrKey((prev) => (prev === 'local' ? null : prev)), 1800);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#252a34] hover:bg-[#303644] text-slate-200 hover:text-white font-medium transition-colors cursor-pointer"
+                >
+                  {copiedAddrKey === 'local' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                      <span style={{ color: accentColor }}>Скопировано</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Копировать IP</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {server.playitAddress && server.playitAddress.trim().length > 0 && (
+                <div
+                  className="inline-flex items-center gap-2 pl-2.5 pr-1 py-1 rounded-lg bg-[#1b1e24] border border-[#2e333e] text-xs"
+                  data-testid="external-address-bar"
+                >
+                  <Wifi className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                  <span className="font-mono font-semibold text-white select-all">
+                    {server.playitAddress}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const addr = server.playitAddress!.trim();
+                      navigator.clipboard?.writeText(addr).catch(() => {});
+                      setCopiedAddrKey('external');
+                      onToast(`Скопирован адрес: ${addr}`);
+                      window.setTimeout(() => setCopiedAddrKey((prev) => (prev === 'external' ? null : prev)), 1800);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#252a34] hover:bg-[#303644] text-slate-200 hover:text-white font-medium transition-colors cursor-pointer"
+                  >
+                    {copiedAddrKey === 'external' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                        <span style={{ color: accentColor }}>Скопировано</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Копировать</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -640,6 +884,18 @@ export function ServerView({
                 <span>Остановить</span>
               </button>
             </>
+          )}
+
+          {onOpenMiniWindow && (
+            <button
+              type="button"
+              onClick={() => onOpenMiniWindow(server.id)}
+              aria-label="Отдельное окно"
+              title="Отдельное окно"
+              className="w-11 h-11 md:w-10 md:h-10 rounded-full bg-[#262931] hover:bg-[#313540] border border-[#353944] text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ExternalLink className="w-4.5 h-4.5" />
+            </button>
           )}
 
           <button
@@ -856,10 +1112,55 @@ export function ServerView({
             >
               {tab.icon}
               <span>{tab.label}</span>
+              {tab.badge && (
+                <span
+                  data-testid="logs-issue-badge"
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
+                    tab.badgeTone === 'error'
+                      ? 'bg-rose-500/25 text-rose-300'
+                      : 'bg-amber-500/25 text-amber-300'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
             </button>
           );
         })}
       </nav>
+
+      {logIssueCounts.total > 0 && activeTab !== 'logs' && (
+        <button
+          type="button"
+          onClick={() => onChangeTab('logs')}
+          data-testid="log-issues-banner"
+          className={`w-full px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+            logIssueCounts.errors > 0
+              ? 'bg-rose-500/12 border-rose-500/40 text-rose-200 hover:bg-rose-500/18'
+              : 'bg-amber-500/10 border-amber-500/35 text-amber-200 hover:bg-amber-500/16'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 ${
+                logIssueCounts.errors > 0 ? 'text-rose-400' : 'text-amber-400'
+              }`}
+            />
+            <span>
+              В журнале сервера найдено{' '}
+              {logIssueCounts.errors > 0 && (
+                <strong>ошибок: {logIssueCounts.errors}</strong>
+              )}
+              {logIssueCounts.errors > 0 && logIssueCounts.warns > 0 && ', '}
+              {logIssueCounts.warns > 0 && (
+                <strong>предупреждений: {logIssueCounts.warns}</strong>
+              )}
+              . Нажмите, чтобы открыть журнал.
+            </span>
+          </span>
+          <span className="font-semibold underline shrink-0">Открыть журнал</span>
+        </button>
+      )}
 
       {server.status === 'running' && (server.pendingRestartReasons?.length ?? 0) > 0 && (
         <div
@@ -1565,6 +1866,23 @@ export function ServerView({
             </form>
           )}
 
+          {showWorldsTab && /(^|\/)(world|worlds)(\/|$)/i.test(currentDir) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#1a222c] border border-[#2b3b4e]">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <Globe className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
+                <span>Вы находитесь в папке мира. Измерения, сид и настройки доступны на вкладке «Миры».</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChangeTab('worlds')}
+                className="h-7 px-3 rounded-lg text-xs font-semibold text-[#11151a] cursor-pointer shrink-0 transition-opacity hover:opacity-90"
+                style={{ backgroundColor: accentColor }}
+              >
+                Открыть Миры
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div
               className={`${
@@ -2144,7 +2462,7 @@ export function ServerView({
             </div>
             <div className="bg-[#1b1d22] border border-[#2c3039] rounded-xl p-3">
               <div className="text-xs text-slate-400">Трафик (Вх / Исх)</div>
-              <div className="text-lg font-bold text-violet-400 font-mono tabular-nums mt-0.5">
+              <div className="text-lg font-bold text-teal-400 font-mono tabular-nums mt-0.5">
                 {latestTelemetry?.rxKbps ?? 0} / {latestTelemetry?.txKbps ?? 0} КБ/с
               </div>
             </div>
@@ -2167,7 +2485,7 @@ export function ServerView({
             </div>
           )}
 
-          <div className="bg-[#1b1d22] border border-[#2c3039] rounded-xl p-3.5 flex flex-wrap items-center gap-4 text-xs">
+          <div className="bg-[#1b1d22] border border-[#2c3039] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">
             <label className="flex items-center gap-2 text-slate-300">
               <span>Интервал обновления:</span>
               <select
@@ -2182,32 +2500,9 @@ export function ServerView({
                 <option value={5000}>5 сек</option>
               </select>
             </label>
-            <label className="flex items-center gap-2 text-slate-300">
-              <span>Порог CPU (%):</span>
-              <input
-                type="number"
-                min={30}
-                max={100}
-                value={server.cpuAlertPct ?? 85}
-                onChange={(e) =>
-                  onUpdateServer(server.id, { cpuAlertPct: Number(e.target.value) || 85 })
-                }
-                className="w-16 h-7 px-2 rounded-lg bg-[#14161a] border border-[#2f343f] font-mono text-white focus:outline-none"
-              />
-            </label>
-            <label className="flex items-center gap-2 text-slate-300">
-              <span>Порог RAM (%):</span>
-              <input
-                type="number"
-                min={30}
-                max={100}
-                value={server.ramAlertPct ?? 85}
-                onChange={(e) =>
-                  onUpdateServer(server.id, { ramAlertPct: Number(e.target.value) || 85 })
-                }
-                className="w-16 h-7 px-2 rounded-lg bg-[#14161a] border border-[#2f343f] font-mono text-white focus:outline-none"
-              />
-            </label>
+            <span className="text-[11px] text-slate-400">
+              Наведите курсор на любую точку графика, чтобы увидеть точное время и нагрузку в %.
+            </span>
           </div>
 
           <TelemetryGrid
@@ -2654,7 +2949,291 @@ export function ServerView({
         </div>
       )}
 
-      {/* Tab 7: Manage (Online Players, Quick World Actions, Inventory give/clear, Heal/Feed/Spawn, lastDeathPos, Kill/Resurrect, Bans/Unban) */}
+      {/* Tab: Server Properties (dedicated server.properties editor) */}
+      {activeTab === 'properties' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-7 bg-[#1b1d22] border border-[#2c3039] rounded-xl p-4 sm:p-5 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4" style={{ color: accentColor }} />
+                  <span>Свойства сервера (server.properties)</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Настройки игрового ядра Minecraft {server.mcVersion}. Изменения MOTD здесь не меняют название и описание сервера в хабе.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveProperties}
+                data-testid="save-properties-btn"
+                style={{ backgroundColor: accentColor }}
+                className="h-9 px-4 rounded-xl text-xs font-semibold text-[#14171a] inline-flex items-center gap-1.5 hover:brightness-105 cursor-pointer shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Сохранить server.properties</span>
+              </button>
+            </div>
+
+            {isRunning && (
+              <div className="px-3.5 py-2 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Сервер запущен. Чтобы новые параметры server.properties вступили в силу, перезапустите его.</span>
+              </div>
+            )}
+
+            {/* Separate MOTD */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-200 block">
+                Название/описание в списке серверов Minecraft (motd)
+              </label>
+              <input
+                type="text"
+                value={propMotd}
+                onChange={(e) => setPropMotd(e.target.value)}
+                placeholder="Например: Мой сервер выживания • 1.21.4"
+                data-testid="prop-motd-input"
+                className="w-full h-9 px-3 rounded-lg bg-[#14161a] border border-[#2d313b] text-sm text-white focus:outline-none focus:border-slate-500"
+              />
+              <p className="text-[11px] text-slate-500">
+                Отдельно от имени «{server.name}» и описания в SaturnHub.
+              </p>
+            </div>
+
+            {/* Key boolean toggles */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'online-mode',
+                    label: 'Пиратский режим (без лицензии)',
+                    desc: propOnlineMode ? 'Лицензия обязательна (online-mode=true)' : 'Вход открыт без лицензии (online-mode=false)',
+                    checked: !propOnlineMode,
+                    onToggle: () => setPropOnlineMode((v) => !v),
+                  },
+                  {
+                    id: 'hardcore',
+                    label: 'Хардкор (hardcore)',
+                    desc: 'Одна жизнь — после смерти режим наблюдателя',
+                    checked: propHardcore,
+                    onToggle: () => setPropHardcore((v) => !v),
+                  },
+                  {
+                    id: 'pvp',
+                    label: 'PvP между игроками',
+                    desc: 'Разрешить урон от других игроков',
+                    checked: propPvp,
+                    onToggle: () => setPropPvp((v) => !v),
+                  },
+                  {
+                    id: 'whitelist',
+                    label: 'Белый список (white-list)',
+                    desc: 'Вход только для игроков из списка доступа',
+                    checked: propWhitelist,
+                    onToggle: () => setPropWhitelist((v) => !v),
+                  },
+                  {
+                    id: 'spawn-monsters',
+                    label: 'Спавн монстров',
+                    desc: 'Появление враждебных мобов ночью и в пещерах',
+                    checked: propSpawnMonsters,
+                    onToggle: () => setPropSpawnMonsters((v) => !v),
+                  },
+                  {
+                    id: 'command-block',
+                    label: 'Командные блоки',
+                    desc: 'Разрешить работу command_block на сервере',
+                    checked: propCommandBlock,
+                    onToggle: () => setPropCommandBlock((v) => !v),
+                  },
+                  {
+                    id: 'generate-structures',
+                    label: 'Генерация структур',
+                    desc: 'Деревни, храмы, крепости и аванпосты',
+                    checked: propGenerateStructures,
+                    onToggle: () => setPropGenerateStructures((v) => !v),
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="switch"
+                  aria-checked={item.checked}
+                  data-testid={`prop-toggle-${item.id}`}
+                  onClick={item.onToggle}
+                  className="p-3 rounded-xl bg-[#14161a] border border-[#2a2e37] hover:border-[#3a404d] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">{item.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{item.desc}</div>
+                  </div>
+                  <span
+                    className={`w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 ${
+                      item.checked ? '' : 'bg-[#353945]'
+                    }`}
+                    style={item.checked ? { backgroundColor: accentColor } : undefined}
+                  >
+                    <span
+                      className={`block w-4.5 h-4.5 rounded-full bg-white shadow transition-transform ${
+                        item.checked ? 'translate-x-4.5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Numeric & select grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Режим игры (gamemode)</span>
+                <select
+                  value={propGamemode}
+                  onChange={(e) => setPropGamemode(e.target.value as ServerInstance['gamemode'])}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#14161a] border border-[#2d313b] text-white focus:outline-none"
+                >
+                  <option value="survival">Выживание</option>
+                  <option value="creative">Творческий</option>
+                  <option value="adventure">Приключение</option>
+                  <option value="spectator">Наблюдатель</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Сложность (difficulty)</span>
+                <select
+                  value={propDifficulty}
+                  onChange={(e) => setPropDifficulty(e.target.value as ServerInstance['difficulty'])}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#14161a] border border-[#2d313b] text-white focus:outline-none"
+                >
+                  <option value="peaceful">Мирная</option>
+                  <option value="easy">Лёгкая</option>
+                  <option value="normal">Обычная</option>
+                  <option value="hard">Сложная</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Тип доступа в библиотеке</span>
+                <select
+                  value={propAccessScope}
+                  onChange={(e) => setPropAccessScope(e.target.value as 'local' | 'shared')}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#14161a] border border-[#2d313b] text-white focus:outline-none"
+                >
+                  <option value="local">Локальный</option>
+                  <option value="shared">Совместный</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Макс. игроков</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={propMaxPlayers}
+                  onChange={(e) => setPropMaxPlayers(Number(e.target.value) || 20)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#14161a] border border-[#2d313b] font-mono text-white focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Порт (server-port)</span>
+                <input
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={propPort}
+                  onChange={(e) => setPropPort(Number(e.target.value) || 25565)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#14161a] border border-[#2d313b] font-mono text-white focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Тип мира (level-type)</span>
+                <select
+                  value={propLevelType}
+                  onChange={(e) => setPropLevelType(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#14161a] border border-[#2d313b] font-mono text-white focus:outline-none"
+                >
+                  {isLegacyMcVersion(server.mcVersion) ? (
+                    <>
+                      <option value="DEFAULT">DEFAULT</option>
+                      <option value="FLAT">FLAT</option>
+                      <option value="LARGEBIOMES">LARGEBIOMES</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="minecraft:normal">minecraft:normal</option>
+                      <option value="minecraft:flat">minecraft:flat</option>
+                      <option value="minecraft:large_biomes">minecraft:large_biomes</option>
+                      <option value="minecraft:amplified">minecraft:amplified</option>
+                    </>
+                  )}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Прорисовка (view-distance)</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={32}
+                  value={propViewDistance}
+                  onChange={(e) => setPropViewDistance(Number(e.target.value) || 10)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#14161a] border border-[#2d313b] font-mono text-white focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Симуляция (simulation-distance)</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={32}
+                  value={propSimDistance}
+                  onChange={(e) => setPropSimDistance(Number(e.target.value) || 10)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#14161a] border border-[#2d313b] font-mono text-white focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-slate-300 font-medium">Сид мира (level-seed)</span>
+                <input
+                  type="text"
+                  value={propLevelSeed}
+                  onChange={(e) => setPropLevelSeed(e.target.value)}
+                  placeholder="Случайный"
+                  className="w-full h-9 px-3 rounded-lg bg-[#14161a] border border-[#2d313b] font-mono text-white focus:outline-none"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="xl:col-span-5 bg-[#1b1d22] border border-[#2c3039] rounded-xl p-4 sm:p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-white font-mono">server.properties</h4>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(propsPreview).catch(() => {});
+                  onToast('Содержимое server.properties скопировано');
+                }}
+                className="h-7 px-2.5 rounded-lg bg-[#252932] hover:bg-[#303542] text-xs text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+                <span>Копировать</span>
+              </button>
+            </div>
+            <pre className="flex-1 min-h-[360px] max-h-[600px] overflow-auto p-3.5 rounded-xl bg-[#111317] border border-[#262a33] font-mono text-[11px] leading-relaxed text-slate-300 whitespace-pre">
+              {propsPreview}
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 7: Manage (Online Players with ⋯ menu & closable per-player sub-tabs, Quick World Actions, Bans) */}
       {activeTab === 'manage' && (
         <div className="space-y-4">
           {!isRunning && (
@@ -2786,34 +3365,95 @@ export function ServerView({
               </div>
             </div>
 
-            {server.players.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400 bg-[#14161a] border border-[#262a33] rounded-xl">
-                Нет активных игроков на сервере. Запустите сервер или подключите игрока выше.
+            {/* Closable per-player sub-tabs */}
+            {openPlayerTabs.length > 0 && (
+              <div
+                data-testid="player-subtabs"
+                className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[#262a33]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setActivePlayerTab(null)}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
+                    activePlayerTab === null
+                      ? 'bg-[#262c36] text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-[#22252d]'
+                  }`}
+                >
+                  Все игроки ({server.players.length})
+                </button>
+                {openPlayerTabs.map((nick) => {
+                  const active = activePlayerTab === nick;
+                  return (
+                    <div
+                      key={nick}
+                      className={`h-8 pl-3 pr-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 border transition-colors ${
+                        active
+                          ? 'bg-[#1d3b29] border-[var(--hub-accent-border)] text-white'
+                          : 'bg-[#16181c] border-[#2a2e37] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setActivePlayerTab(nick)}
+                        className="cursor-pointer"
+                        style={active ? { color: accentColor } : undefined}
+                      >
+                        {nick}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Закрыть вкладку игрока ${nick}`}
+                        onClick={() => closePlayerTab(nick)}
+                        className="w-5 h-5 rounded hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            ) : (
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                {server.players
-                  .filter((p) => !playerSearch.trim() || p.name.toLowerCase().includes(playerSearch.trim().toLowerCase()))
-                  .map((p) => (
+            )}
+
+            {activePlayerTab ? (
+              (() => {
+                const p = server.players.find(
+                  (item) => item.name.toLowerCase() === activePlayerTab.toLowerCase(),
+                );
+                if (!p) {
+                  return (
+                    <div className="p-6 text-center text-xs text-slate-400 bg-[#14161a] border border-[#262a33] rounded-xl space-y-2">
+                      <div>Игрок <strong className="text-white">{activePlayerTab}</strong> сейчас не в сети.</div>
+                      <button
+                        type="button"
+                        onClick={() => closePlayerTab(activePlayerTab)}
+                        className="h-8 px-3 rounded-lg bg-[#262a33] hover:bg-[#313642] text-white cursor-pointer"
+                      >
+                        Закрыть вкладку
+                      </button>
+                    </div>
+                  );
+                }
+                return (
                   <div
-                    key={p.name}
-                    className="p-3.5 rounded-xl bg-[#16181c] border border-[#2a2e37] space-y-3 text-xs"
+                    data-testid={`player-detail-${p.name}`}
+                    className="p-4 rounded-xl bg-[#16181c] border border-[#2a2e37] space-y-4 text-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-white">{p.name}</span>
-                          <span className="px-2 py-0.5 rounded bg-[#262a33] text-[10px] font-semibold text-slate-300">
-                            {p.role === 'admin' ? 'Оператор' : 'Игрок'}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-base font-bold text-white">{p.name}</span>
+                          <span className="px-2 py-0.5 rounded bg-[#262a33] text-[11px] font-semibold text-slate-200">
+                            {p.role === 'admin' ? 'Оператор (OP)' : 'Игрок'}
                           </span>
                           {p.dead && (
-                            <span className="px-2 py-0.5 rounded bg-rose-500/20 text-[10px] font-semibold text-rose-300">
+                            <span className="px-2 py-0.5 rounded bg-rose-500/20 text-[11px] font-semibold text-rose-300">
                               Мёртв
                             </span>
                           )}
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-                          Пинг: {p.pingMs} мс · Здоровье: {p.health ?? 20}/20 · Режим: {p.gamemode ?? server.gamemode}
+                          Вход: {p.joinedAt || '—'} · Пинг: {p.pingMs} мс · Здоровье: {p.health ?? 20}/20 · Режим: {p.gamemode ?? server.gamemode}
                         </div>
                       </div>
 
@@ -2821,13 +3461,51 @@ export function ServerView({
                         value={p.gamemode ?? server.gamemode}
                         onChange={(e) => onSendCommand(server.id, `gamemode ${e.target.value} ${p.name}`)}
                         aria-label={`Режим игры для ${p.name}`}
-                        className="h-7 px-2 rounded-lg bg-[#22252b] border border-[#323642] text-xs text-white focus:outline-none"
+                        className="h-8 px-2.5 rounded-lg bg-[#22252b] border border-[#323642] text-xs text-white focus:outline-none"
                       >
                         <option value="survival">Выживание</option>
                         <option value="creative">Творческий</option>
                         <option value="adventure">Приключение</option>
                         <option value="spectator">Наблюдатель</option>
                       </select>
+                    </div>
+
+                    {/* Position & resources quick reset */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSendCommand(server.id, `tp ${p.name} 0 80 0`);
+                          onToast(`Позиция ${p.name} сброшена на (0, 80, 0)`);
+                        }}
+                        className="h-9 px-3 rounded-lg bg-[#252932] hover:bg-[#313643] border border-[#343a47] text-slate-100 font-semibold cursor-pointer"
+                      >
+                        Сбросить позицию
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSendCommand(server.id, `clear ${p.name}`);
+                          onToast(`Ресурсы и инвентарь ${p.name} очищены`);
+                        }}
+                        className="h-9 px-3 rounded-lg bg-[#252932] hover:bg-[#313643] border border-[#343a47] text-slate-100 font-semibold cursor-pointer"
+                      >
+                        Сбросить ресурсы
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSendCommand(server.id, `spawn ${p.name}`)}
+                        className="h-9 px-3 rounded-lg bg-[#252932] hover:bg-[#313643] border border-[#343a47] text-slate-100 font-semibold cursor-pointer"
+                      >
+                        На спавн
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddWhitelistPlayer(p.name)}
+                        className="h-9 px-3 rounded-lg bg-[#252932] hover:bg-[#313643] border border-[#343a47] text-slate-100 font-semibold cursor-pointer"
+                      >
+                        В белый список
+                      </button>
                     </div>
 
                     {/* Inventory give / clear */}
@@ -2838,7 +3516,7 @@ export function ServerView({
                         onChange={(e) => setGiveItemId(e.target.value)}
                         placeholder="minecraft:diamond"
                         aria-label="ID предмета для выдачи"
-                        className="flex-1 min-w-[140px] h-7 px-2 rounded-lg bg-[#22252b] border border-[#323642] font-mono text-[11px] text-white focus:outline-none"
+                        className="flex-1 min-w-[160px] h-8 px-2.5 rounded-lg bg-[#22252b] border border-[#323642] font-mono text-xs text-white focus:outline-none"
                       />
                       <input
                         type="number"
@@ -2846,21 +3524,15 @@ export function ServerView({
                         max={640}
                         value={giveCount}
                         onChange={(e) => setGiveCount(Math.max(1, Number(e.target.value) || 1))}
-                        className="w-14 h-7 px-2 rounded-lg bg-[#22252b] border border-[#323642] font-mono text-[11px] text-white focus:outline-none"
+                        className="w-16 h-8 px-2 rounded-lg bg-[#22252b] border border-[#323642] font-mono text-xs text-white focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => onSendCommand(server.id, `give ${p.name} ${giveItemId.trim() || 'minecraft:diamond'} ${giveCount}`)}
-                        className="h-7 px-2.5 rounded-lg bg-[#2a2e38] hover:bg-[#353a46] text-white font-semibold cursor-pointer"
+                        style={{ backgroundColor: accentColor }}
+                        className="h-8 px-3.5 rounded-lg text-[#14171a] font-semibold cursor-pointer"
                       >
-                        Выдать
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSendCommand(server.id, `clear ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-[#2a2e38] hover:bg-[#353a46] text-slate-300 cursor-pointer"
-                      >
-                        Очистить инвентарь
+                        Выдать предмет
                       </button>
                     </div>
 
@@ -2869,7 +3541,7 @@ export function ServerView({
                         {p.inventory!.map((item) => (
                           <span
                             key={item.id}
-                            className="px-2 py-0.5 rounded bg-[#23262e] border border-[#313542] font-mono text-[10px] text-slate-200"
+                            className="px-2 py-0.5 rounded bg-[#23262e] border border-[#313542] font-mono text-[11px] text-slate-200"
                           >
                             {item.item} ×{item.count}
                           </span>
@@ -2877,9 +3549,8 @@ export function ServerView({
                       </div>
                     )}
 
-                    {/* Death location & actions */}
                     {p.lastDeathPos && (
-                      <div className="px-2.5 py-1.5 rounded-lg bg-[#1d2028] border border-[#2c303a] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="px-3 py-2 rounded-lg bg-[#1d2028] border border-[#2c303a] flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono">
                           <MapPin className="w-3.5 h-3.5 text-amber-400" />
                           Последняя смерть: {p.lastDeathPos.dimension} ({p.lastDeathPos.x}, {p.lastDeathPos.y}, {p.lastDeathPos.z})
@@ -2894,32 +3565,26 @@ export function ServerView({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#252830]">
+                    {/* Health, role & moderation */}
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#252830]">
                       <button
                         type="button"
                         onClick={() => onSendCommand(server.id, `heal ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
                       >
                         Лечить
                       </button>
                       <button
                         type="button"
                         onClick={() => onSendCommand(server.id, `feed ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
                       >
                         Накормить
                       </button>
                       <button
                         type="button"
-                        onClick={() => onSendCommand(server.id, `spawn ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
-                      >
-                        На спавн
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => onSendCommand(server.id, `kill ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Skull className="w-3.5 h-3.5" />
                         <span>Убить</span>
@@ -2928,7 +3593,7 @@ export function ServerView({
                         type="button"
                         onClick={() => onSendCommand(server.id, `resurrect ${p.name}`)}
                         style={{ backgroundColor: 'var(--hub-accent-soft)', color: accentColor }}
-                        className="h-7 px-2.5 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer border border-[var(--hub-accent-border)]"
+                        className="h-8 px-3 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer border border-[var(--hub-accent-border)]"
                       >
                         <Heart className="w-3.5 h-3.5" />
                         <span>Воскресить</span>
@@ -2938,28 +3603,171 @@ export function ServerView({
                         onClick={() =>
                           onSendCommand(server.id, p.role === 'admin' ? `deop ${p.name}` : `op ${p.name}`)
                         }
-                        className="h-7 px-2.5 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-slate-200 cursor-pointer"
                       >
-                        {p.role === 'admin' ? 'Снять OP' : 'OP'}
+                        {p.role === 'admin' ? 'Снять OP' : 'Выдать OP'}
                       </button>
                       <button
                         type="button"
                         onClick={() => onSendCommand(server.id, `kick ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-amber-300 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-[#2d323d] hover:bg-[#383e4b] text-amber-300 cursor-pointer"
                       >
                         Кик
                       </button>
                       <button
                         type="button"
                         onClick={() => onSendCommand(server.id, `ban ${p.name}`)}
-                        className="h-7 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 inline-flex items-center gap-1 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Ban className="w-3 h-3" />
+                        <Ban className="w-3.5 h-3.5" />
                         <span>Бан</span>
                       </button>
                     </div>
+
+                    {/* Direct command for this player */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const raw = playerCommandDraft.trim().replace(/^\//, '');
+                        if (!raw) return;
+                        const finalCmd = raw.includes('{player}')
+                          ? raw.replaceAll('{player}', p.name)
+                          : raw;
+                        onSendCommand(server.id, finalCmd);
+                        setPlayerCommandDraft('');
+                        onToast(`Команда отправлена: ${finalCmd}`);
+                      }}
+                      className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#252830]"
+                    >
+                      <input
+                        type="text"
+                        value={playerCommandDraft}
+                        onChange={(e) => setPlayerCommandDraft(e.target.value)}
+                        placeholder={`Команда (можно использовать {player}, напр. effect give {player} speed 30)`}
+                        className="flex-1 min-w-[200px] h-8 px-3 rounded-lg bg-[#111317] border border-[#2d313b] font-mono text-xs text-white focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="h-8 px-3.5 rounded-lg bg-[#2a2e38] hover:bg-[#353a46] text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Выполнить
+                      </button>
+                    </form>
                   </div>
-                ))}
+                );
+              })()
+            ) : server.players.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400 bg-[#14161a] border border-[#262a33] rounded-xl">
+                Нет активных игроков на сервере. Запустите сервер или подключите игрока выше.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {server.players
+                  .filter((p) => !playerSearch.trim() || p.name.toLowerCase().includes(playerSearch.trim().toLowerCase()))
+                  .map((p) => {
+                    const isMenuOpen = openPlayerMenu === p.name;
+                    return (
+                      <div
+                        key={p.name}
+                        className="px-3.5 py-2.5 rounded-xl bg-[#16181c] border border-[#2a2e37] flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: accentColor }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => openPlayerTab(p.name)}
+                            className="text-sm font-bold text-white hover:underline cursor-pointer truncate"
+                          >
+                            {p.name}
+                          </button>
+                          <span className="px-2 py-0.5 rounded bg-[#262a33] text-[10px] font-semibold text-slate-300 shrink-0">
+                            {p.role === 'admin' ? 'Оператор' : 'Игрок'}
+                          </span>
+                          {p.dead && (
+                            <span className="px-2 py-0.5 rounded bg-rose-500/20 text-[10px] font-semibold text-rose-300 shrink-0">
+                              Мёртв
+                            </span>
+                          )}
+                          <span className="hidden sm:inline text-[11px] text-slate-400 font-mono tabular-nums">
+                            {p.pingMs} мс · {p.health ?? 20}/20 HP · {p.gamemode ?? server.gamemode}
+                          </span>
+                        </div>
+
+                        <div className="relative flex items-center gap-1.5" ref={isMenuOpen ? playerMenuRef : undefined}>
+                          <button
+                            type="button"
+                            onClick={() => openPlayerTab(p.name)}
+                            className="h-7 px-2.5 rounded-lg bg-[#252932] hover:bg-[#313643] text-slate-200 font-medium cursor-pointer"
+                          >
+                            Открыть
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Действия для ${p.name}`}
+                            aria-expanded={isMenuOpen}
+                            data-testid={`player-menu-${p.name}`}
+                            onClick={() => setOpenPlayerMenu((prev) => (prev === p.name ? null : p.name))}
+                            className="w-7 h-7 rounded-lg bg-[#252932] hover:bg-[#313643] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </button>
+
+                          {isMenuOpen && (
+                            <div
+                              role="menu"
+                              aria-label={`Меню игрока ${p.name}`}
+                              className="absolute right-0 top-9 w-48 bg-[#22252b] border border-[#353a46] rounded-xl shadow-2xl py-1.5 z-50"
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => openPlayerTab(p.name)}
+                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-[#2d323c] cursor-pointer"
+                              >
+                                Управление игроком
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onSendCommand(server.id, p.role === 'admin' ? `deop ${p.name}` : `op ${p.name}`);
+                                  setOpenPlayerMenu(null);
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-[#2d323c] cursor-pointer"
+                              >
+                                {p.role === 'admin' ? 'Снять OP' : 'OP'}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onSendCommand(server.id, `kick ${p.name}`);
+                                  setOpenPlayerMenu(null);
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-amber-300 hover:bg-[#2d323c] cursor-pointer"
+                              >
+                                Кик
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onSendCommand(server.id, `ban ${p.name}`);
+                                  setOpenPlayerMenu(null);
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                              >
+                                Бан
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </div>

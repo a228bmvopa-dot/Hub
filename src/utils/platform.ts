@@ -3,6 +3,7 @@ declare global {
     serverForgeDesktop?: {
       platform: string;
       isDesktop: boolean;
+      openMiniWindow?: (serverId: string) => Promise<boolean>;
     };
   }
 }

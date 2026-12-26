@@ -166,7 +166,7 @@ export const MobileConnectModal: React.FC<MobileConnectModalProps> = ({
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
-                  alt="QR-код для открытия ServerForge на телефоне"
+                  alt="QR-код для открытия SaturnHub на телефоне"
                   className="w-full h-full object-contain"
                 />
               ) : (

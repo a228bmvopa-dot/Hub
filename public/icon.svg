@@ -1,13 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#16181c"/>
-  <rect x="28" y="28" width="456" height="456" rx="92" fill="#1bd96a"/>
-  <rect x="128" y="136" width="256" height="72" rx="20" fill="#12161b"/>
-  <rect x="128" y="220" width="256" height="72" rx="20" fill="#12161b"/>
-  <rect x="128" y="304" width="256" height="72" rx="20" fill="#12161b"/>
-  <circle cx="172" cy="172" r="14" fill="#1bd96a"/>
-  <circle cx="172" cy="256" r="14" fill="#1bd96a"/>
-  <circle cx="172" cy="340" r="14" fill="#1bd96a"/>
-  <rect x="214" y="164" width="128" height="16" rx="8" fill="#2e3640"/>
-  <rect x="214" y="248" width="128" height="16" rx="8" fill="#2e3640"/>
-  <rect x="214" y="332" width="128" height="16" rx="8" fill="#2e3640"/>
+  <defs>
+    <linearGradient id="saturnBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="saturnBlue" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <mask id="saturnCut">
+      <rect width="512" height="512" fill="white"/>
+      <path d="M40 160C132 218 268 282 472 356L460 392C256 318 120 254 28 196Z" fill="black"/>
+      <path d="M158 206A126 126 0 0 1 316 148A112 112 0 0 0 174 224Z" fill="black"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#saturnBg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="96" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="6"/>
+  <g transform="rotate(21 256 256)">
+    <ellipse cx="256" cy="256" rx="228" ry="60" stroke="#38bdf8" stroke-width="8" stroke-opacity="0.38" stroke-dasharray="120 48 260 64"/>
+    <path d="M52 256C52 214 143 182 256 182C369 182 460 214 460 256C460 242 420 218 348 204C319 198 288 195 256 195C224 195 193 198 164 204C92 218 52 242 52 256Z" fill="url(#saturnBlue)" fill-opacity="0.72"/>
+  </g>
+  <g mask="url(#saturnCut)">
+    <circle cx="256" cy="256" r="130" fill="url(#saturnBlue)"/>
+  </g>
+  <g transform="rotate(21 256 256)">
+    <path d="M28 250C28 298 130 332 256 332C382 332 484 298 484 250C484 236 465 223 435 212C450 222 456 232 456 242C456 274 366 300 256 300C146 300 56 274 56 242C56 232 62 222 77 212C47 223 28 236 28 250Z" fill="url(#saturnBlue)"/>
+  </g>
+  <circle cx="418" cy="152" r="20" fill="#7dd3fc"/>
+  <path d="M124 96L131 116L151 123L131 130L124 150L117 130L97 123L117 116Z" fill="#bae6fd"/>
 </svg>

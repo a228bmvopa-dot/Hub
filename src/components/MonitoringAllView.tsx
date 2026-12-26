@@ -4,6 +4,7 @@ import type { ServerInstance } from '../types/server';
 import { fetchHostResources, type HostResourcesInfo } from '../utils/hubSync';
 import { formatDuration } from '../utils/serverLogic';
 import { ServerIcon } from './ServerIcon';
+import { TelemetryGrid } from './TelemetryCharts';
 
 interface MonitoringAllViewProps {
   servers: ServerInstance[];
@@ -23,6 +24,7 @@ export function MonitoringAllView({
   onStop,
 }: MonitoringAllViewProps) {
   const [hostRes, setHostRes] = useState<HostResourcesInfo | null>(null);
+  const [selectedServerId, setSelectedServerId] = useState<string>('all');
 
   useEffect(() => {
     let active = true;
@@ -41,12 +43,18 @@ export function MonitoringAllView({
     };
   }, []);
 
-  const runningCount = servers.filter((s) => s.status === 'running' || s.status === 'restarting').length;
-  const totalPlayers = servers.reduce(
+  const selectedServer =
+    selectedServerId === 'all'
+      ? null
+      : servers.find((s) => s.id === selectedServerId) ?? null;
+
+  const scopedServers = selectedServer ? [selectedServer] : servers;
+  const runningCount = scopedServers.filter((s) => s.status === 'running' || s.status === 'restarting').length;
+  const totalPlayers = scopedServers.reduce(
     (acc, s) => acc + (s.status === 'running' ? s.players.length : 0),
     0,
   );
-  const totalRam = servers.reduce(
+  const totalRam = scopedServers.reduce(
     (acc, s) =>
       acc +
       (s.status === 'running' || s.status === 'restarting'
@@ -109,15 +117,68 @@ export function MonitoringAllView({
         </div>
       )}
 
+      {/* Server scope selector */}
+      {servers.length > 0 && (
+        <div
+          data-testid="monitoring-server-filter"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedServerId('all')}
+            className={`h-8 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+              !selectedServer
+                ? 'text-[#14171a] border-transparent'
+                : 'bg-[#1b1d22] border-[#2c3039] text-slate-300 hover:text-white hover:bg-[#242830]'
+            }`}
+            style={!selectedServer ? { backgroundColor: accentColor } : undefined}
+          >
+            Все серверы ({servers.length})
+          </button>
+          {servers.map((srv) => {
+            const active = selectedServer?.id === srv.id;
+            const isRun = srv.status === 'running' || srv.status === 'restarting';
+            return (
+              <button
+                key={srv.id}
+                type="button"
+                onClick={() => setSelectedServerId(active ? 'all' : srv.id)}
+                className={`h-8 px-3 rounded-lg text-xs font-semibold border inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#252a33] text-white border-white/25'
+                    : 'bg-[#1b1d22] border-[#2c3039] text-slate-300 hover:text-white hover:bg-[#242830]'
+                }`}
+                style={active ? { borderColor: accentColor } : undefined}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isRun ? 'bg-[#1bd96a]' : 'bg-slate-500'
+                  }`}
+                />
+                <span className="truncate max-w-[160px]">{srv.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-[#1b1d22] border border-[#2c3039] rounded-xl p-4">
-          <div className="text-xs text-slate-400">Активных серверов</div>
+          <div className="text-xs text-slate-400">
+            {selectedServer ? `Статус: ${selectedServer.name}` : 'Активных серверов'}
+          </div>
           <div className="text-2xl font-bold text-white font-mono tabular-nums mt-1">
-            {runningCount} / {servers.length}
+            {selectedServer
+              ? selectedServer.status === 'running' || selectedServer.status === 'restarting'
+                ? formatDuration(selectedServer.uptimeSeconds)
+                : 'Остановлен'
+              : `${runningCount} / ${servers.length}`}
           </div>
         </div>
         <div className="bg-[#1b1d22] border border-[#2c3039] rounded-xl p-4">
-          <div className="text-xs text-slate-400">Всего игроков онлайн</div>
+          <div className="text-xs text-slate-400">
+            {selectedServer ? 'Игроков на сервере' : 'Всего игроков онлайн'}
+          </div>
           <div
             className="text-2xl font-bold font-mono tabular-nums mt-1"
             style={{ color: accentColor }}
@@ -126,12 +187,57 @@ export function MonitoringAllView({
           </div>
         </div>
         <div className="bg-[#1b1d22] border border-[#2c3039] rounded-xl p-4">
-          <div className="text-xs text-slate-400">Суммарная память ОЗУ</div>
+          <div className="text-xs text-slate-400">
+            {selectedServer ? `Память ОЗУ (лимит ${(selectedServer.ramMb / 1024).toFixed(1)} ГБ)` : 'Суммарная память ОЗУ'}
+          </div>
           <div className="text-2xl font-bold text-amber-400 font-mono tabular-nums mt-1">
             {(totalRam / 1024).toFixed(2)} ГБ
           </div>
         </div>
       </div>
+
+      {/* Detailed charts for single selected server */}
+      {selectedServer && (
+        <div
+          data-testid="selected-server-telemetry"
+          className="space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ServerIcon
+                iconId={selectedServer.iconId}
+                customIconUrl={selectedServer.customIconUrl}
+                name={selectedServer.name}
+                size="sm"
+              />
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">
+                  Телеметрия: {selectedServer.name}
+                </div>
+                <div className="text-xs text-slate-400 truncate">
+                  {selectedServer.core} {selectedServer.mcVersion} · порт {selectedServer.port}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectServer(selectedServer.id)}
+              className="h-8 px-3 rounded-lg bg-[#242832] hover:bg-[#2f3441] border border-[#353a46] text-xs font-semibold text-slate-200 cursor-pointer shrink-0"
+            >
+              Открыть сервер
+            </button>
+          </div>
+          <TelemetryGrid
+            telemetry={selectedServer.telemetry}
+            maxRamMb={selectedServer.ramMb}
+            showCpu
+            showGpu
+            showRam
+            showTraffic
+            accentColor={accentColor}
+          />
+        </div>
+      )}
 
       {/* Mobile card list */}
       <div className="md:hidden space-y-3">
@@ -251,12 +357,22 @@ export function MonitoringAllView({
             {servers.map((srv) => {
               const latest = srv.telemetry[srv.telemetry.length - 1];
               const isRunning = srv.status === 'running' || srv.status === 'restarting';
+              const isSelected = selectedServer?.id === srv.id;
               return (
-                <tr key={srv.id} className="hover:bg-[#22252c]">
+                <tr
+                  key={srv.id}
+                  onClick={() => setSelectedServerId(isSelected ? 'all' : srv.id)}
+                  className={`cursor-pointer transition-colors ${
+                    isSelected ? 'bg-[#252a34]' : 'hover:bg-[#22252c]'
+                  }`}
+                >
                   <td className="px-4 py-3">
                     <button
                       type="button"
-                      onClick={() => onSelectServer(srv.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectServer(srv.id);
+                      }}
                       className="flex items-center gap-3 text-left cursor-pointer"
                     >
                       <ServerIcon
@@ -289,7 +405,7 @@ export function MonitoringAllView({
                   <td className="px-3 py-3 font-mono tabular-nums text-violet-300">
                     ↓{isRunning ? (latest?.rxKbps ?? 0) : 0} ↑{isRunning ? (latest?.txKbps ?? 0) : 0} КБ/с
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1.5">
                       {!isRunning ? (
                         <button
